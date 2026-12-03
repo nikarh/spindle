@@ -62,8 +62,10 @@ A workspace of four crates:
 - Model keys and the decoding of the measures and attributes must match drive-failure-stats (`src/model.rs`, `src/measures.rs`,
   `src/day.rs` and its README's measures table) exactly, test vectors included: the data was counted that way. A
   change there is ported here. Keep `metadata::comparable` and the stored history out of it.
-- Backblaze's figures inform and never set a disk's status (`health.rs`), and each one in the UI has its source line
-  (`SourceLine`). Never commit the JSON; a data update is a change of the lock.
+- Backblaze's figures inform and never set a disk's status (`health.rs`). Backblaze is credited visibly wherever
+  its figures are shown (the panel's heading, the chart note, the attributes column); the source with its link, the
+  data's last day and tag, the disclaimer and Backblaze's conditions are in the ⓘ next to the panel's heading
+  (`BackblazeInfo`), not repeated under each figure. Never commit the JSON; a data update is a change of the lock.
 
 ## Development
 

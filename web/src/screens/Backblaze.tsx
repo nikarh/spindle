@@ -1,7 +1,8 @@
 // Backblaze's drive statistics for a disk: how drives like it failed. The figures inform; they never set the status.
 
-import { Button } from '@mantine/core'
-import { useState, type ReactNode } from 'react'
+import { Button, Popover } from '@mantine/core'
+import { useWindowEvent } from '@mantine/hooks'
+import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
 
 import type {
   Backblaze,
@@ -28,26 +29,96 @@ import { count } from '../lib/format'
 import { cx } from '../lib/cx'
 import classes from './screens.module.css'
 
-/** The line under every Backblaze figure: where it comes from and as of when; with `terms`, its conditions too. */
-export function SourceLine({
-  source,
-  terms = false,
-}: {
-  source: BackblazeSource
-  terms?: boolean
-}) {
-  // "Data source: Backblaze Drive Stats (<url>). Aggregated by ...": the name becomes the link.
-  const [before = '', after = ''] = source.attribution.split(` (${source.url})`)
-  const lead = before.endsWith(source.name) ? before.slice(0, -source.name.length) : `${before} `
+/** Where Backblaze's figures come from, and Backblaze's conditions: an ⓘ next to the panel's heading that opens on
+ * hover or keyboard focus, and stays open on a click or tap until a click outside or Esc. */
+export function BackblazeInfo({ source }: { source: BackblazeSource }) {
+  const [pinned, setPinned] = useState(false)
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const dropdown = useRef<HTMLDivElement>(null)
+  const close = () => {
+    setPinned(false)
+    setHovered(false)
+    setFocused(false)
+  }
+  // Only a mouse hovers: a tap fires pointer events too, and must only toggle.
+  const hover = (on: boolean) => (e: PointerEvent) => {
+    if (e.pointerType === 'mouse') setHovered(on)
+  }
+  const opened = pinned || hovered || focused
+  // Mantine closes on Esc only with focus in the dropdown; here focus is on the ⓘ, or nowhere after a tap.
+  useWindowEvent('keydown', (e) => {
+    if (opened && e.key === 'Escape') close()
+  })
+  const conditions = /https?:\/\/\S+/u.exec(source.terms)?.[0] ?? source.url
   return (
-    <div className={classes.source} title={terms ? undefined : source.terms}>
-      {lead}
-      <a href={source.url} target="_blank" rel="noreferrer">
-        {source.name}
-      </a>{' '}
-      (to {source.lastDay}, {source.tag}){after}
-      {terms && <Terms terms={source.terms} />}
-    </div>
+    <Popover
+      opened={opened}
+      onDismiss={close}
+      position="bottom-start"
+      width={340}
+      shadow="md"
+      withArrow
+      trapFocus={false}
+      returnFocus={false}
+    >
+      <Popover.Target>
+        <button
+          type="button"
+          className={classes.info}
+          aria-label="About Backblaze’s data"
+          aria-expanded={opened}
+          onClick={() => {
+            setPinned(!pinned)
+          }}
+          onPointerEnter={hover(true)}
+          onPointerLeave={hover(false)}
+          onFocus={(e) => {
+            if (e.currentTarget.matches(':focus-visible')) setFocused(true)
+          }}
+          onBlur={(e) => {
+            // Tabbing into the popover's links keeps it open.
+            const to = e.relatedTarget
+            const inside = to instanceof Node && (dropdown.current?.contains(to) ?? false)
+            if (!inside) setFocused(false)
+          }}
+        >
+          ⓘ
+        </button>
+      </Popover.Target>
+      <Popover.Dropdown
+        ref={dropdown}
+        onBlur={(e) => {
+          const to = e.relatedTarget
+          if (!(to instanceof Node && e.currentTarget.contains(to))) setFocused(false)
+        }}
+        className={classes.infoText}
+        onPointerEnter={hover(true)}
+        onPointerLeave={hover(false)}
+      >
+        <p>
+          Data:{' '}
+          <a href={source.url} target="_blank" rel="noreferrer">
+            {source.name}
+          </a>
+          , to {source.lastDay} (release <span className="mono">{source.tag}</span>).
+        </p>
+        <p>
+          Aggregated by{' '}
+          <a href="https://github.com/nikarh/drive-failure-stats" target="_blank" rel="noreferrer">
+            drive-failure-stats
+          </a>
+          , not affiliated with or endorsed by Backblaze.
+        </p>
+        <p>
+          Backblaze’s conditions apply: cite Backblaze as the source; you are solely responsible for
+          how you use the data; the data may not be sold.{' '}
+          <a href={conditions} target="_blank" rel="noreferrer">
+            Backblaze’s conditions
+          </a>
+        </p>
+      </Popover.Dropdown>
+    </Popover>
   )
 }
 
@@ -342,23 +413,6 @@ function Attributes({ bb, detail }: { bb: Backblaze; detail: DeviceDetail }) {
   )
 }
 
-/** Backblaze's conditions, with their link as a link. */
-function Terms({ terms }: { terms: string }) {
-  const at = terms.search(/ See https?:\/\//u)
-  if (at < 0) return <> {terms}</>
-  const url = terms.slice(at + 5).trim()
-  return (
-    <>
-      {' '}
-      {terms.slice(0, at)}{' '}
-      <a href={url} target="_blank" rel="noreferrer">
-        Backblaze’s conditions
-      </a>
-      .
-    </>
-  )
-}
-
 /** The Backblaze section of a disk page. */
 export function BackblazePanel({ detail }: { detail: DeviceDetail }) {
   const bb = detail.backblaze
@@ -368,7 +422,6 @@ export function BackblazePanel({ detail }: { detail: DeviceDetail }) {
       <div className={cx('panel', classes.block)}>
         <Summary bb={bb} />
         <FailureMode bb={bb} detail={detail} />
-        <SourceLine source={bb.source} terms />
       </div>
       {bb.measures.length > 0 && (
         <>
@@ -380,7 +433,6 @@ export function BackblazePanel({ detail }: { detail: DeviceDetail }) {
             </span>
           </h3>
           <Measures bb={bb} />
-          <SourceLine source={bb.source} />
         </>
       )}
       {bb.attributes.length > 0 && (
@@ -394,7 +446,6 @@ export function BackblazePanel({ detail }: { detail: DeviceDetail }) {
             </span>
           </h3>
           <Attributes bb={bb} detail={detail} />
-          <SourceLine source={bb.source} />
         </>
       )}
     </>

@@ -12,7 +12,7 @@ import { bytes, count, date, dateTime, hours, percent, relative } from '../lib/f
 import { filesystemHref } from '../lib/router'
 import { useNow } from '../lib/useNow'
 import { taskLabel } from '../lib/tasks'
-import { BackblazePanel, SourceLine } from './Backblaze'
+import { BackblazeInfo, BackblazePanel } from './Backblaze'
 import { EventList } from './Events'
 import { cx } from '../lib/cx'
 import classes from './screens.module.css'
@@ -104,10 +104,7 @@ function Chart({
       {attribute !== undefined &&
         detail.backblaze !== null &&
         attributeNote(detail, attribute) !== null && (
-          <div className={classes.chartNote}>
-            {attributeNote(detail, attribute)?.long}
-            <SourceLine source={detail.backblaze.source} />
-          </div>
+          <div className={classes.chartNote}>{attributeNote(detail, attribute)?.long}</div>
         )}
     </div>
   )
@@ -440,7 +437,6 @@ export function Disk({ id }: { id: number }) {
             chartRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
           }}
         />
-        {detail.backblaze !== null && <SourceLine source={detail.backblaze.source} />}
       </Section>
       <Section title="Disk">
         <div className={cx('panel', classes.block)}>
@@ -448,7 +444,14 @@ export function Disk({ id }: { id: number }) {
         </div>
       </Section>
       {detail.backblaze !== null && (
-        <Section title="Backblaze">
+        <Section
+          title={
+            <>
+              Backblaze
+              <BackblazeInfo source={detail.backblaze.source} />
+            </>
+          }
+        >
           <BackblazePanel detail={detail} />
         </Section>
       )}
