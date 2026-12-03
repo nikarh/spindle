@@ -1,0 +1,211 @@
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  height: var(--header-height);
+  backdrop-filter: blur(14px) saturate(140%);
+  background: color-mix(in srgb, var(--bg) 84%, transparent);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.headerInner {
+  height: 100%;
+  max-width: var(--content-width);
+  margin: 0 auto;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 650;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+  color: inherit;
+  text-decoration: none;
+}
+
+.brandMark {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--mantine-color-dark-8);
+  color: var(--mantine-color-oxide-4);
+  border: 1px solid color-mix(in srgb, var(--mantine-color-oxide-4) 35%, transparent);
+}
+
+.nav {
+  display: none;
+  gap: 2px;
+  margin-left: 10px;
+}
+
+.navLink {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--ink-dim);
+  text-decoration: none;
+}
+
+.navLink:hover {
+  color: var(--ink);
+  background: var(--row-hover);
+}
+
+.navLink[aria-current='page'] {
+  color: var(--ink);
+  box-shadow: inset 0 -2px 0 var(--accent);
+  border-radius: 0;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.host {
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 12px;
+  color: var(--ink-dim);
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--hairline-strong);
+}
+
+.connection {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--status-good);
+}
+
+.dot[data-state='connecting'],
+.dot[data-state='closed'] {
+  background: var(--status-failing);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.dot[data-state='connecting'] {
+  background: var(--status-warning);
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* At least as tall as the viewport below the header, so a screen can fill it (grids do: see .fill). */
+.main {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--header-height));
+  max-width: var(--content-width);
+  margin: 0 auto;
+  /* Narrow margins on a phone: the room goes to the content. */
+  padding: 12px 12px calc(var(--tabbar-height) + 12px);
+}
+
+/* Kept screens hidden while another shows are laid out over it (see Kept). */
+.content {
+  position: relative;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.content[data-stale] {
+  opacity: 0.5;
+  filter: saturate(0.3);
+  transition:
+    opacity 200ms ease 700ms,
+    filter 200ms ease 700ms;
+}
+
+.tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  height: var(--tabbar-height);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  backdrop-filter: blur(16px) saturate(150%);
+  border-top: 1px solid var(--hairline);
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Its background runs on below the screen's edge: where the browser draws it a few pixels too high while its toolbar
+   moves, nothing shows through underneath. */
+.tabbar::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: 80px;
+  background: inherit;
+}
+
+/* Hidden while scrolling down (Firefox for Android only, see useTabBarAutoHide). */
+/* Further than its height, so that it doesn't peek out when drawn too high. */
+.tabbar[data-hidden='true'] {
+  transform: translateY(calc(100% + 24px));
+}
+
+.tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-faint);
+  text-decoration: none;
+}
+
+.tab[aria-current='page'] {
+  color: var(--accent);
+}
+
+@media (min-width: 48em) {
+  .main {
+    padding: 16px 16px calc(var(--tabbar-height) + 16px);
+  }
+}
+
+@media (min-width: 62em) {
+  .nav {
+    display: flex;
+  }
+
+  .tabbar {
+    display: none;
+  }
+
+  .main {
+    padding-bottom: 20px;
+  }
+}

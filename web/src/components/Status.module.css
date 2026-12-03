@@ -1,0 +1,103 @@
+.icon[data-level='ok'],
+.badge[data-level='ok'] {
+  --level: var(--status-ok);
+}
+
+.icon[data-level='notice'],
+.badge[data-level='notice'],
+.finding[data-level='notice'] {
+  --level: var(--status-notice);
+}
+
+.icon[data-level='warning'],
+.badge[data-level='warning'],
+.finding[data-level='warning'] {
+  --level: var(--status-warning);
+}
+
+.icon[data-level='failing'],
+.badge[data-level='failing'],
+.finding[data-level='failing'] {
+  --level: var(--status-failing);
+}
+
+.icon {
+  flex: none;
+  color: var(--level);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 2px 8px 2px 6px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 620;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--level) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--level) 35%, transparent);
+  white-space: nowrap;
+}
+
+.findings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.finding {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--mantine-radius-sm);
+  background: color-mix(in srgb, var(--level, var(--ink-faint)) 7%, var(--surface));
+  border-left: 3px solid var(--level, var(--hairline-strong));
+}
+
+.finding .icon {
+  margin-top: 2px;
+}
+
+.findings[data-compact] .finding {
+  padding: 0;
+  background: none;
+  border: 0;
+  font-size: 13px;
+}
+
+.findingText {
+  flex: 1;
+  min-width: 0;
+}
+
+.findingTitle {
+  font-weight: 560;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.findings[data-compact] .findingTitle {
+  font-weight: 450;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+
+.findingDetail {
+  font-size: 13px;
+  color: var(--ink-dim);
+  margin-top: 2px;
+}
+
+.since {
+  flex: none;
+  font-size: 12px;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}

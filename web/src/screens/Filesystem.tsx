@@ -1,0 +1,174 @@
+import type { Scrub, ScrubErrors } from '../api/generated/api'
+import { useFilesystem, useOverview } from '../api/hooks'
+import { Findings, LevelBadge } from '../components/Status'
+import { Empty, Facts, Failed, Loading, ScrubProgress, Section, Table } from '../components/ui'
+import { bytes, count, dateTime, relative } from '../lib/format'
+import { diskHref } from '../lib/router'
+import { useNow } from '../lib/useNow'
+import { plannedWhen } from '../lib/tasks'
+import { ScrubButton } from './common'
+import { EventList } from './Events'
+import { cx } from '../lib/cx'
+import classes from './screens.module.css'
+
+function errorText(e: ScrubErrors): string {
+  const parts: [string, number][] = [
+    ['read', e.readErrors],
+    ['checksum', e.csumErrors],
+    ['verify', e.verifyErrors],
+    ['super', e.superErrors],
+  ]
+  const found = parts.filter(([, n]) => n > 0)
+  if (found.length === 0) return 'none'
+  const repaired =
+    e.uncorrectableErrors > 0 ? `, ${count(e.uncorrectableErrors)} not repaired` : ', repaired'
+  return found.map(([k, n]) => `${count(n)} ${k}`).join(', ') + repaired
+}
+
+function duration(s: Scrub, now: number): string {
+  const end = s.finishedAt ?? now / 1000
+  const minutes = Math.round((end - s.startedAt) / 60)
+  if (minutes < 60) return `${String(minutes)} min`
+  return `${(minutes / 60).toFixed(1)} h`
+}
+
+function Scrubs({ scrubs, now }: { scrubs: Scrub[]; now: number }) {
+  if (scrubs.length === 0) return <Empty>Never scrubbed.</Empty>
+  return (
+    <Table>
+      <thead>
+        <tr>
+          <th>Started</th>
+          <th>Status</th>
+          <th data-num>Read</th>
+          <th>Took</th>
+          <th>Errors</th>
+          <th>By</th>
+        </tr>
+      </thead>
+      <tbody>
+        {scrubs.map((s) => (
+          <tr key={s.id}>
+            <td>{dateTime(s.startedAt)}</td>
+            <td>{s.status}</td>
+            <td data-num>{bytes(s.bytesDone)}</td>
+            <td>{duration(s, now)}</td>
+            <td data-wrap>
+              {errorText(s.errors)}
+              {s.message !== '' && ` · ${s.message}`}
+            </td>
+            <td>{s.origin}</td>
+          </tr>
+        ))}
+      </tbody>
+    </Table>
+  )
+}
+
+export function Filesystem({ id }: { id: number }) {
+  const detail = useFilesystem(id)
+  const overview = useOverview()
+  const now = useNow(15_000)
+  if (detail.error) return <Failed error={detail.error} />
+  if (detail.data === undefined) return <Loading />
+  const { filesystem: fs, scrubs, schedule } = detail.data
+  const disks = new Map(overview.data?.devices.map((d) => [d.id, d]))
+  const latest = scrubs[0]
+  const next = schedule[0]
+  return (
+    <>
+      <div className={classes.head}>
+        <div className={classes.headTitle}>
+          <h1>{fs.label || 'Unlabelled'}</h1>
+          <span className={cx(classes.headSub, 'mono')}>{fs.mountpoint || 'not mounted'}</span>
+        </div>
+        <LevelBadge level={fs.level} />
+      </div>
+      <div className={classes.actions}>
+        <ScrubButton fs={fs} size="xs" />
+      </div>
+      {fs.scrub?.status === 'running' && (
+        <Section title="Scrubbing">
+          <div className={cx('panel', classes.block)}>
+            <ScrubProgress scrub={fs.scrub} now={now} />
+            <div className={classes.chartNote}>
+              Started {relative(fs.scrub.startedAt, now)} · errors so far:{' '}
+              {errorText(fs.scrub.errors)}
+            </div>
+          </div>
+        </Section>
+      )}
+      {fs.findings.length > 0 && (
+        <Section title="Findings">
+          <div className="panel">
+            <Findings findings={fs.findings} />
+          </div>
+        </Section>
+      )}
+      <Section title="Filesystem">
+        <div className={cx('panel', classes.block)}>
+          <Facts
+            items={[
+              ['Used (all copies)', bytes(fs.used)],
+              [
+                'UUID',
+                <span key="u" className="mono">
+                  {fs.fsid}
+                </span>,
+              ],
+              [
+                'Last scrub',
+                latest === undefined
+                  ? 'never'
+                  : relative(latest.finishedAt ?? latest.startedAt, now),
+              ],
+              ['Next scrub', next === undefined ? 'not scheduled' : plannedWhen(next, now)],
+            ]}
+          />
+        </div>
+      </Section>
+      <Section title="Devices">
+        <Table>
+          <thead>
+            <tr>
+              <th data-num>Devid</th>
+              <th>Device</th>
+              <th>Disk</th>
+              <th>Health</th>
+              <th>Last scrub&rsquo;s errors</th>
+            </tr>
+          </thead>
+          <tbody>
+            {fs.members.map((m) => {
+              const disk = m.deviceId === null ? undefined : disks.get(m.deviceId)
+              const errors = latest?.perDevice[String(m.devid)]
+              return (
+                <tr key={m.devid}>
+                  <td data-num>{m.devid}</td>
+                  <td className="mono">{m.name}</td>
+                  <td>
+                    {disk === undefined ? (
+                      '—'
+                    ) : (
+                      <a className="plain" href={diskHref(disk.id)}>
+                        {disk.model}
+                      </a>
+                    )}
+                  </td>
+                  <td>{disk === undefined ? '—' : <LevelBadge level={disk.level} />}</td>
+                  <td>{errors === undefined ? '—' : errorText(errors)}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </Table>
+      </Section>
+      <Section title="Scrubs">
+        <Scrubs scrubs={scrubs} now={now} />
+      </Section>
+      <Section title="Events">
+        <EventList params={{ filesystemId: fs.id }} showSubject={false} />
+      </Section>
+    </>
+  )
+}

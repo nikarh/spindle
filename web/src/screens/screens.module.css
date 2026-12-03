@@ -1,0 +1,279 @@
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 36em) {
+  .cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--mantine-radius-md);
+  min-width: 0;
+}
+
+a.card:hover {
+  border-color: var(--hairline-strong);
+  color: inherit;
+}
+
+.cardTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cardTitle {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-weight: 650;
+  font-size: 15px;
+}
+
+.cardSub {
+  font-weight: 400;
+  font-size: 12.5px;
+  color: var(--ink-dim);
+  overflow-wrap: anywhere;
+}
+
+.cardFacts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 12.5px;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.temp {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cardNote {
+  font-size: 12.5px;
+  color: var(--accent);
+}
+
+.cardActions {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.plan {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+}
+
+.plan li {
+  display: grid;
+  grid-template-columns: 9em 1fr auto;
+  gap: 12px;
+  padding: 8px 16px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.plan li:last-child {
+  border-bottom: 0;
+}
+
+@media (max-width: 36em) {
+  .plan li {
+    grid-template-columns: 1fr auto;
+  }
+
+  .plan li .planWhen {
+    grid-column: 1 / -1;
+  }
+}
+
+.planTask {
+  color: var(--ink-dim);
+}
+
+.planWhen {
+  color: var(--ink-dim);
+  text-align: right;
+}
+
+.planWhen[data-running] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+@media (max-width: 36em) {
+  .planWhen {
+    text-align: left;
+  }
+}
+
+/* A detail page's header: small, the content comes first. */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 18px;
+}
+
+.headTitle {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.headTitle h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.headSub {
+  color: var(--ink-dim);
+  font-size: 13.5px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.block {
+  padding: 14px 16px;
+}
+
+.chartHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+}
+
+.chartHead > :first-child {
+  flex: 1 1 260px;
+}
+
+@media (max-width: 36em) {
+  .chartHead > * {
+    flex: 1 1 100%;
+  }
+}
+
+.chartNote {
+  font-size: 12.5px;
+  color: var(--ink-dim);
+  margin-top: 6px;
+}
+
+.attrName button {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.attrName button:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.attrName .attrKey {
+  display: block;
+}
+
+.attrKey {
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.rose {
+  color: var(--status-warning);
+  font-weight: 600;
+}
+
+.events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.events li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 9px 16px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.events li:last-child {
+  border-bottom: 0;
+}
+
+.events li > svg {
+  align-self: center;
+}
+
+.eventTime {
+  color: var(--ink-faint);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.eventSubject {
+  color: var(--ink-dim);
+}
+
+.eventImported {
+  color: var(--ink-faint);
+  font-size: 11.5px;
+}
+
+@media (max-width: 36em) {
+  .events li {
+    grid-template-columns: auto 1fr;
+  }
+
+  .eventTime {
+    grid-column: 2;
+  }
+}
+
+.prose {
+  font-size: 13.5px;
+  color: var(--ink-dim);
+  line-height: 1.55;
+  max-width: 70ch;
+}
+
+.prose p {
+  margin: 0 0 6px;
+}

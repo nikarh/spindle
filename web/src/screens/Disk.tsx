@@ -1,0 +1,434 @@
+import { Button, Modal, SegmentedControl, Select, Textarea } from '@mantine/core'
+import { IconCheck, IconPlayerPlay, IconPlayerStop } from '@tabler/icons-react'
+import { useRef, useState, type ReactNode } from 'react'
+
+import type { Attribute, DeviceDetail, SelfTest } from '../api/generated/api'
+import { useAction, useDevice, useHistory } from '../api/hooks'
+import { Findings, LevelBadge } from '../components/Status'
+import { StepChart } from '../components/StepChart'
+import { Empty, Facts, Failed, Loading, Section, Table } from '../components/ui'
+import { bytes, count, date, dateTime, hours, percent, relative } from '../lib/format'
+import { filesystemHref } from '../lib/router'
+import { useNow } from '../lib/useNow'
+import { taskLabel } from '../lib/tasks'
+import { EventList } from './Events'
+import { cx } from '../lib/cx'
+import classes from './screens.module.css'
+
+const RANGES = [
+  { label: 'All', value: 'all' },
+  { label: '1 year', value: '365' },
+  { label: '90 days', value: '90' },
+  { label: '30 days', value: '30' },
+]
+
+/** The attribute charted first: what a finding is about, else the first one that changed. */
+function defaultKey(detail: DeviceDetail): string | null {
+  const attributes = new Map(detail.attributes.map((a) => [a.key, a]))
+  const rank = { failing: 3, warning: 2, notice: 1, ok: 0 }
+  const rise = (key: string) => {
+    const a = attributes.get(key)
+    return a?.current != null && a.baseline !== null ? a.current - a.baseline : 0
+  }
+  // The most serious finding about a value; of equals, the one that rose most.
+  const finding = detail.device.findings
+    .filter((f) => f.key !== null && attributes.has(f.key))
+    .toSorted((a, b) => rank[b.level] - rank[a.level] || rise(b.key ?? '') - rise(a.key ?? ''))[0]
+  if (finding?.key != null) return finding.key
+  const changed = detail.attributes.find((a) => a.changes > 1 && a.kind !== 'info')
+  return (changed ?? detail.attributes[0])?.key ?? null
+}
+
+function shown(a: Attribute): string {
+  if (a.display === 'normalized' && a.value !== null) return count(a.value)
+  if (a.current !== null) return count(a.current)
+  return a.rawString ?? '—'
+}
+
+function Chart({
+  detail,
+  picked,
+  setPicked,
+}: {
+  detail: DeviceDetail
+  picked: string | null
+  setPicked: (key: string) => void
+}) {
+  const [range, setRange] = useState('all')
+  const now = useNow(60_000)
+  const key = picked ?? defaultKey(detail)
+  const attribute = detail.attributes.find((a) => a.key === key)
+  const history = useHistory(detail.device.id, key === null ? [] : [key])
+  const series = history.data?.find((s) => s.key === key)
+  const from = range === 'all' ? null : Math.floor(now / 1000) - Number(range) * 86400
+  const normalized = attribute?.display === 'normalized'
+  return (
+    <div className={cx('panel', classes.block)}>
+      <div className={classes.chartHead}>
+        <Select
+          aria-label="Value to chart"
+          searchable
+          value={key}
+          onChange={(v) => {
+            if (v !== null) setPicked(v)
+          }}
+          data={detail.attributes.map((a) => ({
+            value: a.key,
+            label: `${a.name}${a.changes > 1 ? ` (${String(a.changes)} changes)` : ''}`,
+          }))}
+        />
+        <SegmentedControl size="xs" data={RANGES} value={range} onChange={setRange} />
+      </div>
+      {history.error && <Failed error={history.error} />}
+      {series === undefined ? (
+        <Loading />
+      ) : (
+        <StepChart
+          series={series}
+          normalized={normalized}
+          unit={attribute?.unit ?? null}
+          from={from}
+          baseline={normalized ? null : (attribute?.baseline ?? null)}
+        />
+      )}
+      {attribute !== undefined && (
+        <div className={classes.chartNote}>
+          {attribute.description}
+          {normalized && ' Charted: the normalized value (the raw one is vendor-specific).'}
+          {attribute.failureRate !== null &&
+            ` Disks with this value fail at ${percent(attribute.failureRate)} a year (Backblaze).`}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Attributes({
+  detail,
+  now,
+  selected,
+  onPick,
+}: {
+  detail: DeviceDetail
+  now: number
+  selected: string | null
+  onPick: (key: string) => void
+}) {
+  return (
+    <Table>
+      <thead>
+        <tr>
+          <th>Attribute</th>
+          <th data-num>Now</th>
+          <th data-num>Baseline</th>
+          <th>Last change</th>
+          <th data-num>Value</th>
+          <th data-num>Worst</th>
+          <th data-num>Threshold</th>
+          <th>Raw</th>
+        </tr>
+      </thead>
+      <tbody>
+        {detail.attributes.map((a) => {
+          const rose = a.roseAt !== null
+          return (
+            <tr key={a.key} data-selected={a.key === selected || undefined}>
+              <td className={classes.attrName}>
+                <button
+                  type="button"
+                  title="Chart it"
+                  onClick={() => {
+                    onPick(a.key)
+                  }}
+                >
+                  {a.name}
+                </button>
+                <span className={cx(classes.attrKey, 'mono')}>{a.key}</span>
+              </td>
+              <td data-num className={rose ? classes.rose : undefined}>
+                {shown(a)}
+                {a.unit !== null && a.current !== null && ` ${a.unit}`}
+              </td>
+              <td data-num>{a.baseline === null ? '—' : count(a.baseline)}</td>
+              <td>{a.changedAt === null ? '—' : relative(a.changedAt, now)}</td>
+              <td data-num>{a.value ?? '—'}</td>
+              <td data-num>{a.worst ?? '—'}</td>
+              <td data-num>
+                {a.thresh ?? '—'}
+                {a.whenFailed !== null && ` (failed ${a.whenFailed})`}
+              </td>
+              <td className="mono">{a.rawString ?? (a.raw === null ? '—' : String(a.raw))}</td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </Table>
+  )
+}
+
+function testStatus(t: SelfTest): string {
+  if (t.status === 'running')
+    return t.remaining === null ? 'running' : `running, ${String(t.remaining)}% left`
+  return t.status
+}
+
+function Tests({ tests }: { tests: SelfTest[] }) {
+  if (tests.length === 0) return <Empty>No self-tests yet.</Empty>
+  return (
+    <Table>
+      <thead>
+        <tr>
+          <th>Test</th>
+          <th>Started</th>
+          <th>Result</th>
+          <th>By</th>
+          <th>Message</th>
+        </tr>
+      </thead>
+      <tbody>
+        {tests.map((t) => (
+          <tr key={t.id}>
+            <td>{taskLabel(t.kind)}</td>
+            <td>{t.approximate ? `≈ ${date(t.startedAt)}` : dateTime(t.startedAt)}</td>
+            <td>{testStatus(t)}</td>
+            <td>{t.origin === 'drive' ? 'disk’s log' : t.origin}</td>
+            <td data-wrap>
+              {t.message}
+              {t.failingLba !== null && ` (LBA ${String(t.failingLba)})`}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </Table>
+  )
+}
+
+function Acknowledge({ detail, onClose }: { detail: DeviceDetail; onClose: () => void }) {
+  const [note, setNote] = useState('')
+  const ack = useAction('device.acknowledge', 'Acknowledged')
+  return (
+    <Modal
+      opened
+      onClose={onClose}
+      title={`Acknowledge ${detail.device.name}`}
+      removeScrollProps={{ removeScrollBar: false }}
+    >
+      <div className={classes.prose}>
+        <p>
+          The values the disk has now become its baseline. It is flagged again only when a counter
+          rises from here, a test fails or the disk says it is failing.
+        </p>
+      </div>
+      <Textarea
+        mt="sm"
+        label="Note"
+        placeholder="Replaced the SATA cable"
+        autosize
+        minRows={2}
+        value={note}
+        onChange={(e) => {
+          setNote(e.currentTarget.value)
+        }}
+      />
+      <div className={classes.actions} style={{ justifyContent: 'flex-end' }}>
+        <Button variant="default" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button
+          color="oxide"
+          autoContrast
+          loading={ack.isPending}
+          onClick={() => {
+            ack.mutate({ id: detail.device.id, note }, { onSuccess: onClose })
+          }}
+        >
+          Acknowledge
+        </Button>
+      </div>
+    </Modal>
+  )
+}
+
+function Actions({ detail }: { detail: DeviceDetail }) {
+  const [acknowledging, setAcknowledging] = useState(false)
+  const test = useAction('device.test', 'Self-test started')
+  const abort = useAction('device.testAbort', 'Self-test aborted')
+  const forget = useAction('device.forget', 'Forgotten')
+  const d = detail.device
+  const present = d.state !== 'missing'
+  return (
+    <div className={classes.actions}>
+      <Button
+        size="xs"
+        variant={d.level === 'ok' ? 'default' : 'light'}
+        color="oxide"
+        leftSection={<IconCheck size={14} />}
+        onClick={() => {
+          setAcknowledging(true)
+        }}
+      >
+        Acknowledge
+      </Button>
+      {d.test === null ? (
+        (['short', 'long'] as const).map((kind) => (
+          <Button
+            key={kind}
+            size="xs"
+            variant="default"
+            leftSection={<IconPlayerPlay size={14} />}
+            disabled={!present}
+            loading={test.isPending && test.variables.kind === kind}
+            onClick={() => {
+              test.mutate({ id: d.id, kind })
+            }}
+          >
+            {kind === 'short' ? 'Short test' : 'Long test'}
+            {kind === 'short' &&
+              detail.shortMinutes !== null &&
+              ` (${String(detail.shortMinutes)} min)`}
+            {kind === 'long' &&
+              detail.longMinutes !== null &&
+              ` (${hours(Math.round(detail.longMinutes / 60))})`}
+          </Button>
+        ))
+      ) : (
+        <Button
+          size="xs"
+          variant="default"
+          leftSection={<IconPlayerStop size={14} />}
+          loading={abort.isPending}
+          onClick={() => {
+            abort.mutate({ id: d.id })
+          }}
+        >
+          Abort test
+        </Button>
+      )}
+      {!present && (
+        <Button
+          size="xs"
+          variant="default"
+          color="red"
+          loading={forget.isPending}
+          onClick={() => {
+            forget.mutate({ id: d.id })
+          }}
+        >
+          Forget
+        </Button>
+      )}
+      {acknowledging && (
+        <Acknowledge
+          detail={detail}
+          onClose={() => {
+            setAcknowledging(false)
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+export function Disk({ id }: { id: number }) {
+  const device = useDevice(id)
+  const now = useNow(60_000)
+  const [picked, setPicked] = useState<string | null>(null)
+  const chartRef = useRef<HTMLDivElement>(null)
+  if (device.error) return <Failed error={device.error} />
+  if (device.data === undefined) return <Loading />
+  const detail = device.data
+  const d = detail.device
+  const facts: [string, ReactNode][] = [
+    ['Capacity', d.capacity > 0 ? bytes(d.capacity) : '—'],
+    [
+      'Serial',
+      <span key="s" className="mono">
+        {d.serial}
+      </span>,
+    ],
+    ['Firmware', detail.firmware || '—'],
+    [
+      'Type',
+      d.rotation === 0
+        ? 'SSD'
+        : d.rotation === null
+          ? d.protocol.toUpperCase()
+          : `${String(d.rotation)} rpm`,
+    ],
+    [
+      'Powered on',
+      d.powerOnHours === null ? '—' : `${hours(d.powerOnHours)} (${count(d.powerOnHours)} h)`,
+    ],
+    ['Temperature', d.temperature === null ? '—' : `${String(d.temperature)} °C`],
+    ['Read', d.lastRead === null ? 'never' : relative(d.lastRead, now)],
+    [
+      'Baseline',
+      d.acknowledged === null
+        ? `first reading, ${date(d.firstSeen)}`
+        : `acknowledged ${date(d.acknowledged.ts)}${d.acknowledged.note ? `: ${d.acknowledged.note}` : ''}`,
+    ],
+  ]
+  if (d.filesystems.length > 0)
+    facts.push([
+      'Btrfs',
+      <span key="fs">
+        {d.filesystems.map((f, i) => (
+          <span key={f.id}>
+            {i > 0 && ', '}
+            <a className="plain" href={filesystemHref(f.id)}>
+              {f.label}
+            </a>
+          </span>
+        ))}
+      </span>,
+    ])
+  return (
+    <>
+      <div className={classes.head}>
+        <div className={classes.headTitle}>
+          <h1 className="mono">{d.name}</h1>
+          <span className={classes.headSub}>
+            {d.model}
+            {d.family !== '' && d.family !== d.model && ` · ${d.family}`}
+          </span>
+        </div>
+        <LevelBadge level={d.level} />
+      </div>
+      <Actions detail={detail} />
+      {d.findings.length > 0 && (
+        <Section title="Findings">
+          <div className="panel">
+            <Findings findings={d.findings} />
+          </div>
+        </Section>
+      )}
+      <div ref={chartRef}>
+        <Section title="History">
+          <Chart detail={detail} picked={picked} setPicked={setPicked} />
+        </Section>
+      </div>
+      <Section title="Attributes">
+        <Attributes
+          detail={detail}
+          now={now}
+          selected={picked ?? defaultKey(detail)}
+          onPick={(key) => {
+            setPicked(key)
+            chartRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          }}
+        />
+      </Section>
+      <Section title="Disk">
+        <div className={cx('panel', classes.block)}>
+          <Facts items={facts} />
+        </div>
+      </Section>
+      <Section title="Self-tests">
+        <Tests tests={detail.tests} />
+      </Section>
+      <Section title="Events">
+        <EventList params={{ deviceId: d.id }} showSubject={false} />
+      </Section>
+    </>
+  )
+}
