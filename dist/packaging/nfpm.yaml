@@ -1,0 +1,53 @@
+# nfpm config of the agent's Arch Linux package, built by scripts/package.sh from a static release binary.
+name: spindle
+arch: ${SPINDLE_ARCH}
+version: ${SPINDLE_PKG_VERSION}
+version_schema: none
+release: 1
+maintainer: Nikolay Arhipov <nikarh@users.noreply.github.com>
+description: Disk health for one host - SMART history, self-tests and btrfs scrubs on a schedule, with a web UI
+homepage: https://github.com/nikarh/spindle
+license: MIT OR Apache-2.0
+
+overrides:
+  archlinux:
+    depends:
+      - smartmontools
+    suggests:
+      - btrfs-progs
+    scripts:
+      postinstall: dist/packaging/arch/post_install.sh
+      preremove: dist/packaging/arch/pre_remove.sh
+
+archlinux:
+  scripts:
+    postupgrade: dist/packaging/arch/post_upgrade.sh
+
+contents:
+  - src: target/package/spindle
+    dst: /usr/bin/spindle
+    file_info:
+      mode: 0755
+  - src: dist/spindle.service
+    dst: /usr/lib/systemd/system/spindle.service
+    file_info:
+      mode: 0644
+  - src: dist/spindle.sysusers
+    dst: /usr/lib/sysusers.d/spindle.conf
+    file_info:
+      mode: 0644
+  - src: dist/spindle.tmpfiles
+    dst: /usr/lib/tmpfiles.d/spindle.conf
+    file_info:
+      mode: 0644
+  - src: dist/config.toml
+    dst: /etc/spindle/config.toml
+    type: config|noreplace
+    file_info:
+      mode: 0644
+  - src: README.md
+    dst: /usr/share/doc/spindle/README.md
+  - src: LICENSE-MIT
+    dst: /usr/share/licenses/spindle/LICENSE-MIT
+  - src: LICENSE-APACHE
+    dst: /usr/share/licenses/spindle/LICENSE-APACHE

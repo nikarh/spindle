@@ -1,0 +1,35 @@
+# spindle's settings. Every setting is optional: the values below are the defaults. After a change:
+# systemctl restart spindle. See the README for each one.
+
+# database = "/var/lib/spindle/spindle.db"
+
+[ui]
+# For the UI container (spindle ui-proxy). "" for none.
+# socket = "/run/spindle-ui/ui.sock"
+# Serves the UI over TCP too, without authentication: for development only.
+# listen = "127.0.0.1:7390"
+
+[smart]
+# How often every disk is read. A sleeping disk isn't woken for it.
+# interval = "30m"
+# Only these disks (device paths, e.g. /dev/disk/by-id/...); default: every disk the kernel lists.
+# devices = []
+# Kernel names never read (e.g. "sdf").
+# exclude = []
+
+[self_tests]
+# How often each disk runs a short and a long self-test ("off" for never), and the local hours they may start in.
+# short = "7d"
+# long = "30d"
+# hours = "1-6"
+
+[scrub]
+# How often each btrfs filesystem is scrubbed ("off" for never), and the local hours a scrub may start in.
+# every = "30d"
+# hours = "1-6"
+# Resume a scrub that stopped with the agent.
+# resume = true
+
+[health]
+# How long a rise of an error counter stays a warning before it becomes a notice.
+# recent = "30d"

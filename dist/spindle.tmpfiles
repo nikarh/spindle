@@ -1,0 +1,5 @@
+# Where the agent's ui.socket goes (/usr/lib/tmpfiles.d/spindle.conf): only spindle-ui's members may enter, and
+# what is made in it belongs to that group (setgid).
+d /run/spindle-ui 2770 root spindle-ui -
+# btrfs-progs keeps scrub status files here; it can't make the directory itself under the unit's ProtectSystem.
+d /var/lib/btrfs 0755 root root -
