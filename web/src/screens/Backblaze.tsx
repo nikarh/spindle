@@ -254,7 +254,7 @@ function Measures({ bb }: { bb: Backblaze }) {
   )
 }
 
-function bucketCells(b: BackblazeBucket | null) {
+function bucketCells(b: BackblazeBucket | null, decoding?: string) {
   if (b === null)
     return (
       <td data-num colSpan={3}>
@@ -263,7 +263,7 @@ function bucketCells(b: BackblazeBucket | null) {
     )
   return (
     <>
-      <td data-num>{bucketRange(b)}</td>
+      <td data-num>{bucketRange(b, decoding)}</td>
       <td data-num className={b.standsOut ? classes.standsOut : undefined}>
         {b.rate === null ? 'no drive had' : afr(b.rate.afr)}
       </td>
@@ -318,7 +318,7 @@ function Attributes({ bb, detail }: { bb: Backblaze; detail: DeviceDetail }) {
                 {names.get(a.key) ?? a.key}
                 <span className={cx(classes.attrKey, 'mono')}>{a.key}</span>
               </td>
-              {bucketCells(a.raw)}
+              {bucketCells(a.raw, a.decoding)}
               {bucketCells(a.normalized)}
             </tr>
           ))}
@@ -388,7 +388,8 @@ export function BackblazePanel({ detail }: { detail: DeviceDetail }) {
           <h3 className={classes.bbHead}>
             By attribute{' '}
             <span className={classes.dim}>
-              drives of this model whose value was in the same bucket (raw in powers of two,
+              drives of this model whose value was in the same bucket (raw values decoded as
+              Backblaze’s: temperatures by degree, helium by per cent, the rest in powers of two;
               normalized in tens)
             </span>
           </h3>

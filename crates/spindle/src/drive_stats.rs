@@ -170,16 +170,6 @@ fn service_year(kind: Kind, hours: &[(i64, u8, i64)]) -> Option<i32> {
     Some(t.to_zoned_datetime(jiff::tz::TimeZone::UTC).year().into())
 }
 
-/// The values of raw bucket `k`: 0, then 2^(k-1) to 2^k - 1.
-fn raw_bounds(k: u8) -> (i64, i64) {
-    if k == 0 {
-        return (0, 0);
-    }
-    let low = 1u64.checked_shl(u32::from(k - 1)).unwrap_or(u64::MAX);
-    let high = 1u64.checked_shl(u32::from(k)).map_or(u64::MAX, |v| v - 1);
-    (int(low), int(high))
-}
-
 /// The bucket of a value and how drives of the model with values in it failed.
 #[expect(clippy::cast_precision_loss, reason = "a share")]
 fn bucket(
@@ -298,10 +288,17 @@ fn attributes(data: &Data, disk: &Disk, m: Model) -> Vec<BackblazeAttribute> {
         let Some(a) = m.attribute(id) else {
             continue;
         };
-        let raw = raw.and_then(|r| u64::try_from(r).ok()).map(|r| {
-            let k = u8::try_from(r.bit_width()).unwrap_or(u8::MAX);
-            bucket(a.raw(), k, raw_bounds(k), model_rate.as_ref())
-        });
+        // Decoded as the model's values were, and bucketed as they were.
+        let decoding = a.decoding();
+        let scale = data.scale(decoding);
+        let raw = raw
+            .and_then(|r| u64::try_from(r).ok())
+            .and_then(|r| decode::apply(decoding, r))
+            .map(|v| {
+                let k = decode::bucket(scale, v);
+                let (low, high) = decode::bucket_bounds(scale, k);
+                bucket(a.raw(), k, (int(low), int(high)), model_rate.as_ref())
+            });
         let normalized = value.and_then(|v| u64::try_from(v).ok()).map(|v| {
             let k = u8::try_from((v / 10).min(25)).unwrap_or(25);
             let low = i64::from(k) * 10;
@@ -311,6 +308,7 @@ fn attributes(data: &Data, disk: &Disk, m: Model) -> Vec<BackblazeAttribute> {
         out.push(BackblazeAttribute {
             key: format!("ata.{id}"),
             group: attribute_group(data, id),
+            decoding: decoding.name().to_owned(),
             stands_out: raw.as_ref().is_some_and(|b| b.stands_out)
                 || normalized.as_ref().is_some_and(|b| b.stands_out),
             raw,
@@ -400,6 +398,8 @@ mod tests {
                 (197, (Some(pending), Some(100))),
                 (9, (Some(30_000), Some(70))),
                 (199, (Some(0), Some(200))),
+                // 28 °C, lowest 20, highest 45.
+                (194, (Some(0x002D_0014_001C), Some(28))),
             ]
             .into_iter()
             .collect(),
@@ -463,8 +463,16 @@ mod tests {
         assert!(raw.stands_out && a.stands_out);
         assert_eq!(a.group, BackblazeGroup::Media);
         assert_eq!(a.normalized.as_ref().unwrap().low, 100);
+        assert_eq!(a.decoding, "low32");
+        // A packed temperature is decoded, and bucketed by °C: 28, not a bucket of 193 billion.
+        let t = bb.attributes.iter().find(|a| a.key == "ata.194").unwrap();
+        assert_eq!(t.decoding, "celsius");
+        let raw = t.raw.as_ref().unwrap();
+        assert_eq!((raw.low, raw.high), (28, 28));
+        assert_eq!(raw.rate.as_ref().unwrap().drive_days, 2_000_000);
+        assert!((raw.share - 2.0 / 3.65).abs() < 1e-12);
         // Attributes the model has no figures of are left out.
-        assert_eq!(bb.attributes.len(), 1);
+        assert_eq!(bb.attributes.len(), 2);
     }
 
     #[test]
@@ -517,14 +525,6 @@ mod tests {
         assert_eq!(service_year(seagate, &hours), Some(2023));
         assert_eq!(service_year(Kind::default(), &hours), Some(2025));
         assert_eq!(service_year(Kind::default(), &[]), None);
-    }
-
-    #[test]
-    fn raw_buckets() {
-        assert_eq!(raw_bounds(0), (0, 0));
-        assert_eq!(raw_bounds(1), (1, 1));
-        assert_eq!(raw_bounds(3), (4, 7));
-        assert_eq!(raw_bounds(63), (1 << 62, i64::MAX));
     }
 
     /// The fixtures' Toshiba is in the real data.

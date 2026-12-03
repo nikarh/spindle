@@ -8,14 +8,80 @@
 //!
 //! The data is derived from Backblaze Drive Stats and Backblaze's conditions for it apply (see the README).
 
-/// The data of a JSON of `format` 1 (`build.rs` refuses another).
+/// The data of a JSON of `format` 2 (`build.rs` refuses another).
 pub struct Data {
     /// The release it came from: `data-2026-q3`.
     pub tag: &'static str,
     pub source: Source,
     /// Every measure, in the JSON's order; [`Stats::cells`] follows it.
     pub measures: &'static [Measure],
+    /// How each decoding's values are bucketed, by [`Decoding`].
+    scales: [Scale; Decoding::ALL.len()],
     tables: Tables,
+}
+
+/// How an attribute's raw values were decoded before they were bucketed, as drive-failure-stats names them
+/// (its `src/measures.rs`, `Decoding`). The server applies the same decoding to a disk's raw value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum Decoding {
+    /// The raw value as it is.
+    Raw,
+    /// The low 32 bits.
+    Low32,
+    /// The low 16 bits.
+    Low16,
+    /// Seagate's read and seek error rates: bits 32-47.
+    SeagateErrors,
+    /// Command timeouts: three packed 16-bit counters (the low 16 bits), else the low 32 bits.
+    Timeouts,
+    /// The low 32 bits, hours; above 25 years has no value.
+    Hours,
+    /// The low byte, °C; outside 1-99 has no value.
+    Celsius,
+    /// The low 16 bits, a percentage; above 100 has no value.
+    Percent,
+    /// 512-byte sectors in the low 48 bits, in whole terabytes.
+    Terabytes,
+}
+
+impl Decoding {
+    pub const ALL: [Self; 9] = [
+        Self::Raw,
+        Self::Low32,
+        Self::Low16,
+        Self::SeagateErrors,
+        Self::Timeouts,
+        Self::Hours,
+        Self::Celsius,
+        Self::Percent,
+        Self::Terabytes,
+    ];
+
+    /// Its name in the JSON: `celsius`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Raw => "raw",
+            Self::Low32 => "low32",
+            Self::Low16 => "low16",
+            Self::SeagateErrors => "seagate_errors",
+            Self::Timeouts => "timeouts",
+            Self::Hours => "hours",
+            Self::Celsius => "celsius",
+            Self::Percent => "percent",
+            Self::Terabytes => "terabytes",
+        }
+    }
+}
+
+/// How decoded values are bucketed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scale {
+    /// Powers of two: bucket 0 is 0, bucket k is 2^(k-1) to 2^k - 1.
+    Log2,
+    /// The value itself: bucket k is k.
+    Linear,
 }
 
 pub struct Source {
@@ -150,13 +216,16 @@ struct AttributeRow {
     id: u8,
     raw: u8,
     normalized: u8,
+    /// In the byte that would otherwise be padding.
+    decoding: Decoding,
 }
 
 /// The data, as `build.rs` writes it: numbers as the JSON has them.
 #[allow(clippy::unreadable_literal, reason = "generated")]
 mod generated {
+    use super::Decoding as D;
     use super::{
-        AttributeRow, Before, Cell, Cohort, Data, Group, Measure, ModelRow, Signs, Source,
+        AttributeRow, Before, Cell, Cohort, Data, Group, Measure, ModelRow, Scale, Signs, Source,
         StatsRow, Tables,
     };
 
@@ -187,12 +256,13 @@ mod generated {
         }
     }
 
-    const fn a(buckets: u32, id: u8, raw: u8, normalized: u8) -> AttributeRow {
+    const fn a(buckets: u32, id: u8, raw: u8, normalized: u8, decoding: D) -> AttributeRow {
         AttributeRow {
             buckets,
             id,
             raw,
             normalized,
+            decoding,
         }
     }
 
@@ -223,6 +293,15 @@ fn day(d: u32) -> String {
 }
 
 impl Data {
+    /// How the values of a decoding are bucketed, as the data's `decodings` say.
+    #[must_use]
+    pub fn scale(&self, decoding: Decoding) -> Scale {
+        self.scales
+            .get(usize::from(decoding as u8))
+            .copied()
+            .unwrap_or(Scale::Log2)
+    }
+
     fn text(&self, i: usize) -> &'static str {
         let ends = self.tables.text_ends;
         let at = |i: usize| ends.get(i).map_or(0, |&e| index(e));
@@ -470,7 +549,13 @@ impl<'a> Attribute<'a> {
         }
     }
 
-    /// Raw values in powers of two: bucket 0 is 0, bucket k is 2^(k-1) to 2^k - 1.
+    /// How its raw values were decoded before they were bucketed; [`Data::scale`] says how they were bucketed.
+    #[must_use]
+    pub fn decoding(self) -> Decoding {
+        self.row.decoding
+    }
+
+    /// Decoded raw values in the decoding's buckets; values that decode to nothing aren't counted.
     #[must_use]
     pub fn raw(self) -> Buckets<'a> {
         self.buckets(0, self.row.raw)
@@ -609,6 +694,15 @@ mod tests {
             assert_eq!(m.unit, want["unit"]);
             assert_eq!(format!("{:?}", m.group).to_lowercase(), want["group"]);
         }
+        let decodings = json["decodings"].as_object().unwrap();
+        assert_eq!(decodings.len(), Decoding::ALL.len());
+        for d in Decoding::ALL {
+            let scale = match data.scale(d) {
+                Scale::Log2 => "log2",
+                Scale::Linear => "linear",
+            };
+            assert_eq!(decodings[d.name()]["buckets"], scale, "{}", d.name());
+        }
         same_stats(data, data.hdd(), &json["pooled"]["hdd"]);
         same_stats(data, data.ssd(), &json["pooled"]["ssd"]);
 
@@ -651,6 +745,7 @@ mod tests {
             assert_eq!(m.attributes().count(), attributes.len());
             for (id, a) in attributes {
                 let got = m.attribute(id.parse().unwrap()).unwrap();
+                assert_eq!(got.decoding().name(), a["decoding"], "{key} {id}");
                 assert_eq!(
                     got.raw().iter().collect::<Vec<_>>(),
                     buckets(&a["raw"]),
@@ -668,7 +763,9 @@ mod tests {
 
     #[test]
     fn the_data_is_the_json() {
-        same(&DATA, &json("data/drive-failure-stats.json"));
+        let json = json("data/drive-failure-stats.json");
+        assert_eq!(json["format"], 2);
+        same(&DATA, &json);
         assert!(DATA.tag.starts_with("data-"));
     }
 

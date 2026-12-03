@@ -1,5 +1,5 @@
 {
-  "format": 1,
+  "format": 2,
   "source": {
     "name": "Backblaze Drive Stats",
     "url": "https://example.com",
@@ -9,6 +9,17 @@
     "last_day": "2026-09-30",
     "days": 4922,
     "archives": []
+  },
+  "decodings": {
+    "raw": { "description": "the raw value as it is", "buckets": "log2" },
+    "low32": { "description": "the low 32 bits", "buckets": "log2" },
+    "low16": { "description": "the low 16 bits", "buckets": "log2" },
+    "seagate_errors": { "description": "bits 32-47", "buckets": "log2" },
+    "timeouts": { "description": "three 16-bit counters: the low 16 bits; else the low 32 bits", "buckets": "log2" },
+    "hours": { "description": "the low 32 bits, hours", "buckets": "log2" },
+    "celsius": { "description": "the low byte, °C", "buckets": "linear" },
+    "percent": { "description": "the low 16 bits, a percentage", "buckets": "linear" },
+    "terabytes": { "description": "512-byte sectors in the low 48 bits, in whole terabytes", "buckets": "log2" }
   },
   "measures": {
     "crc_errors": { "attributes": [199], "group": "interface", "unit": "errors", "bounds": [0, 1, 8, 64, 512] },
@@ -61,8 +72,14 @@
       "cohorts": { "2022": [400, 365000, 10], "unknown": [1, 10, 0] },
       "attributes": {
         "197": {
+          "decoding": "low32",
           "raw": [[0, 3600000, 60], [2, 50000, 40]],
           "normalized": [[10, 3650000, 100]]
+        },
+        "194": {
+          "decoding": "celsius",
+          "raw": [[27, 1000000, 20], [28, 2000000, 30], [45, 650000, 50]],
+          "normalized": [[2, 3650000, 100]]
         }
       }
     }

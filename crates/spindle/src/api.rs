@@ -489,7 +489,11 @@ pub struct BackblazeAttribute {
     /// `ata.5`.
     pub key: String,
     pub group: BackblazeGroup,
-    /// The bucket of the raw value (powers of two) and of the normalized one (tens).
+    /// How the raw value is decoded before it is bucketed, as drive-failure-stats names it: `celsius`, `hours`,
+    /// `low32`, `raw`, …
+    pub decoding: String,
+    /// The bucket of the decoded raw value (by value for `celsius` and `percent`, else in powers of two; `null`
+    /// when it decodes to nothing) and of the normalized value (tens).
     pub raw: Option<BackblazeBucket>,
     pub normalized: Option<BackblazeBucket>,
     /// A bucket's rate is well above the model's: at least twice it, and the interval clear of it.
@@ -500,7 +504,7 @@ pub struct BackblazeAttribute {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
 #[serde(rename_all = "camelCase")]
 pub struct BackblazeBucket {
-    /// The bucket's values: `low` to `high`.
+    /// The bucket's values, decoded: `low` to `high`.
     pub low: i64,
     pub high: i64,
     /// Drives with a value in it; `null`: none of the model's ever had one.

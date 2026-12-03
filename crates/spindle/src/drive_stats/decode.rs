@@ -5,7 +5,7 @@
 //! This is separate from [`crate::metadata::comparable`], which decodes values for Spindle's own history and
 //! health, and stays as it is.
 
-use spindle_drive_stats::Measure;
+use spindle_drive_stats::{Decoding, Measure, Scale};
 
 /// What decoding depends on besides the raw value.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -68,21 +68,68 @@ fn decoding(name: &str) -> Option<Decode> {
     })
 }
 
+/// The largest value [`Scale::Linear`] holds: every decoding bucketed linearly stops at 100.
+const LINEAR_MAX: u64 = 100;
+
+/// An attribute's raw value decoded, or `None` when it doesn't make a value (drive-failure-stats'
+/// `Decoding::apply`).
+pub fn apply(decoding: Decoding, raw: u64) -> Option<u64> {
+    let low32 = raw & 0xFFFF_FFFF;
+    match decoding {
+        Decoding::Raw => Some(raw),
+        Decoding::Low16 => Some(raw & 0xFFFF),
+        Decoding::SeagateErrors => Some((raw >> 32) & 0xFFFF),
+        Decoding::Timeouts if raw > 0xFFFF && raw >> 48 == 0 => Some(raw & 0xFFFF),
+        Decoding::Low32 | Decoding::Timeouts => Some(low32),
+        Decoding::Hours => (low32 <= u64::from(25 * HOURS_A_YEAR)).then_some(low32),
+        Decoding::Celsius => Some(raw & 0xFF).filter(|t| (1..=99).contains(t)),
+        Decoding::Percent => Some(raw & 0xFFFF).filter(|&p| p <= 100),
+        Decoding::Terabytes => Some((raw & 0xFFFF_FFFF_FFFF) * 512 / 1_000_000_000_000),
+    }
+}
+
+/// The bucket of a decoded value (drive-failure-stats' `Decoding::bucket`).
+pub fn bucket(scale: Scale, value: u64) -> u8 {
+    match scale {
+        Scale::Log2 => u8::try_from(value.bit_width()).unwrap_or(u8::MAX),
+        Scale::Linear => u8::try_from(value.min(LINEAR_MAX)).unwrap_or(u8::MAX),
+    }
+}
+
+/// The values of a bucket: `(low, high)`.
+pub fn bucket_bounds(scale: Scale, k: u8) -> (u64, u64) {
+    match scale {
+        Scale::Linear => (k.into(), k.into()),
+        Scale::Log2 if k == 0 => (0, 0),
+        Scale::Log2 => (
+            1u64.checked_shl(u32::from(k - 1)).unwrap_or(u64::MAX),
+            1u64.checked_shl(u32::from(k)).map_or(u64::MAX, |v| v - 1),
+        ),
+    }
+}
+
+impl Decode {
+    /// The decoding a measure applies for a kind of drive; `None` when it has no value for it.
+    const fn decoding(self, kind: Kind) -> Option<Decoding> {
+        match self {
+            Self::Count => Some(Decoding::Low32),
+            Self::Rate if kind.seagate_hdd => Some(Decoding::SeagateErrors),
+            Self::Rate | Self::Low16 => Some(Decoding::Low16),
+            Self::PackedTimeouts => Some(Decoding::Timeouts),
+            Self::Hours => Some(Decoding::Hours),
+            Self::Celsius => Some(Decoding::Celsius),
+            Self::Percent => Some(Decoding::Percent),
+            Self::Terabytes if !kind.ssd => Some(Decoding::Terabytes),
+            Self::Terabytes | Self::Derived => None,
+        }
+    }
+}
+
 /// A measure's value from its first attribute's raw value.
 fn decode(decode: Decode, raw: u64, kind: Kind) -> Option<u32> {
-    let low32 = |v: u64| u32::try_from(v & 0xFFFF_FFFF).ok();
-    match decode {
-        Decode::Rate if kind.seagate_hdd => low32((raw >> 32) & 0xFFFF),
-        Decode::Rate | Decode::Low16 => low32(raw & 0xFFFF),
-        Decode::PackedTimeouts if raw > 0xFFFF && raw >> 48 == 0 => low32(raw & 0xFFFF),
-        // drive-failure-stats keeps u32::MAX for "none": the largest count is one less.
-        Decode::Count | Decode::PackedTimeouts => low32(raw).map(|v| v.min(u32::MAX - 1)),
-        Decode::Hours => low32(raw).filter(|&h| h <= 25 * HOURS_A_YEAR),
-        Decode::Celsius => low32(raw & 0xFF).filter(|t| (1..=99).contains(t)),
-        Decode::Percent => low32(raw & 0xFFFF).filter(|&p| p <= 100),
-        Decode::Terabytes if !kind.ssd => low32((raw & 0xFFFF_FFFF_FFFF) * 512 / 1_000_000_000_000),
-        Decode::Terabytes | Decode::Derived => None,
-    }
+    let value = apply(decode.decoding(kind)?, raw)?;
+    // drive-failure-stats keeps u32::MAX for "none": the largest value is one less.
+    Some(u32::try_from(value).unwrap_or(u32::MAX).min(u32::MAX - 1))
 }
 
 /// A Seagate hard disk's power-on hours: the larger of attribute 9 (decoded) and its head-flying hours (240, raw),
@@ -212,6 +259,93 @@ mod tests {
         assert_eq!(d("written_tb", 160_475_805_144, SEAGATE), Some(82));
         assert_eq!(d("written_tb", 160_475_805_144, SSD), None);
         assert_eq!(d("workload_tb_per_year", 1, OTHER), None);
+    }
+
+    /// drive-failure-stats' `measures::tests::attribute_decodings`, for the decodings the data names.
+    #[test]
+    fn attribute_decodings() {
+        let bucket = |d: Decoding, raw: u64| {
+            let scale = match d {
+                Decoding::Celsius | Decoding::Percent => Scale::Linear,
+                _ => Scale::Log2,
+            };
+            apply(d, raw).map(|v| super::bucket(scale, v))
+        };
+        // Packed temperatures: current 28 °C, lowest 20, highest 45; by °C.
+        assert_eq!(apply(Decoding::Celsius, 0x002D_0014_001C), Some(28));
+        assert_eq!(bucket(Decoding::Celsius, 0x002D_0014_001C), Some(28));
+        assert_eq!(bucket(Decoding::Celsius, 0x002D_0014_0000), None);
+        // Seagate's read and seek error rates: the errors in bits 32-47, bucketed in powers of two.
+        assert_eq!(
+            apply(Decoding::SeagateErrors, (3 << 32) | 0x0beb_c200),
+            Some(3)
+        );
+        assert_eq!(
+            bucket(Decoding::SeagateErrors, (3 << 32) | 0x0beb_c200),
+            Some(2)
+        );
+        assert_eq!(bucket(Decoding::SeagateErrors, 0x0beb_c200), Some(0));
+        // WD and HGST: 16-bit fields.
+        assert_eq!(apply(Decoding::Low16, 0x0033_0017), Some(0x17));
+        // Command timeouts: three packed counters (WD, Seagate), else a plain count.
+        assert_eq!(
+            apply(Decoding::Timeouts, (2 << 32) | (1 << 16) | 3),
+            Some(3)
+        );
+        assert_eq!(apply(Decoding::Timeouts, 12_885_098_499), Some(3));
+        assert_eq!(apply(Decoding::Timeouts, 7), Some(7));
+        assert_eq!(apply(Decoding::Timeouts, (1 << 48) | 5), Some(5));
+        // Hours: none above 25 years; Seagate's 240 packs more above the low 32 bits.
+        assert_eq!(bucket(Decoding::Hours, 3_000_000), None);
+        assert_eq!(bucket(Decoding::Hours, 0x8F7D_0000_1D4E), Some(13));
+        // Helium, terabytes.
+        assert_eq!(bucket(Decoding::Percent, 0x0064_0064), Some(100));
+        assert_eq!(apply(Decoding::Percent, 0x0123), None);
+        assert_eq!(apply(Decoding::Terabytes, 160_475_805_144), Some(82));
+        assert_eq!(apply(Decoding::Low32, (1 << 40) | 5), Some(5));
+        // Without a rule, the raw value passes through unchanged.
+        assert_eq!(apply(Decoding::Raw, u64::MAX), Some(u64::MAX));
+        assert_eq!(bucket(Decoding::Raw, 1 << 40), Some(41));
+        // The measures decode their first attribute the same way.
+        for kind in [SEAGATE, OTHER, SSD] {
+            for name in [
+                "reallocated_sectors",
+                "read_errors",
+                "spin_retries",
+                "helium_percent",
+                "command_timeouts",
+                "power_on_hours",
+                "temperature",
+                "written_tb",
+            ] {
+                let d = by_name(name).decoding(kind);
+                for raw in [
+                    0,
+                    28,
+                    0x002D_0014_001C,
+                    (3 << 32) | 5,
+                    12_885_098_499,
+                    3_000_000,
+                ] {
+                    let measure = decode(by_name(name), raw, kind);
+                    let attribute = d.and_then(|d| apply(d, raw));
+                    assert_eq!(attribute, measure.map(u64::from), "{name} {raw}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn buckets() {
+        assert_eq!(bucket_bounds(Scale::Log2, 0), (0, 0));
+        assert_eq!(bucket_bounds(Scale::Log2, 1), (1, 1));
+        assert_eq!(bucket_bounds(Scale::Log2, 3), (4, 7));
+        assert_eq!(bucket_bounds(Scale::Log2, 64), (1 << 63, u64::MAX));
+        assert_eq!(bucket_bounds(Scale::Linear, 28), (28, 28));
+        assert_eq!(bucket(Scale::Log2, 0), 0);
+        assert_eq!(bucket(Scale::Log2, 7), 3);
+        assert_eq!(bucket(Scale::Log2, u64::MAX), 64);
+        assert_eq!(bucket(Scale::Linear, 28), 28);
     }
 
     #[test]

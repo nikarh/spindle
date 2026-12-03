@@ -38,7 +38,8 @@ self-test fails, or the disk itself says it is failing.
     service the same year as the disk (estimated from its power-on hours);
   - each of the disk's values decoded as Backblaze's are, the range it falls in and how often drives in that range
     failed, against drives at zero;
-  - every SMART attribute's bucket, raw and normalized, and its failure rate for the model, and what stands out:
+  - every SMART attribute's bucket, raw (decoded as the model's values were: a packed temperature as °C, Seagate's
+    error rates as their error count) and normalized, and its failure rate for the model, and what stands out:
     the likely failure mode (media, interface or mechanical), next to what the model's failed drives showed;
   - a disk Backblaze doesn't run is matched to nothing: the figures are then those of all its hard disks or SSDs,
     and say so. A model matches only on its model number, kind (SSD or not) and capacity (within 1%). NVMe and SCSI

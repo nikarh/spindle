@@ -97,9 +97,32 @@ export function measureRange(m: BackblazeMeasure): string {
   return `${count(m.low)}–${count(m.high)}`
 }
 
-export function bucketRange(b: BackblazeBucket): string {
-  if (b.low === b.high) return count(b.low)
-  return `${compact(b.low)}–${compact(b.high)}`
+function plainRange(low: number, high: number): string {
+  if (low === high) return count(low)
+  return `${compact(low)}–${compact(high)}`
+}
+
+/** Hours as years from a year on, as power-on hours read elsewhere: `512–1,023 h`, `3.7–7.5 years`. */
+function hoursRange(low: number, high: number): string {
+  if (high < 8766) return `${plainRange(low, high)} h`
+  const years = (h: number) => (h / 8766).toFixed(1)
+  return `${years(low)}–${years(high + 1)} years`
+}
+
+/** A bucket of an attribute's values in their decoded units: `28 °C`, `100%`, `3.7–7.5 years`, `8–15 TB`, `4–7`. */
+export function bucketRange(b: BackblazeBucket, decoding = 'raw'): string {
+  switch (decoding) {
+    case 'celsius':
+      return b.low === b.high ? `${count(b.low)} °C` : `${count(b.low)}–${count(b.high)} °C`
+    case 'percent':
+      return b.low === b.high ? `${count(b.low)}%` : `${count(b.low)}–${count(b.high)}%`
+    case 'hours':
+      return hoursRange(b.low, b.high)
+    case 'terabytes':
+      return `${plainRange(b.low, b.high)} TB`
+    default:
+      return plainRange(b.low, b.high)
+  }
 }
 
 /** What a rate is of: "this model" or "all hard disks/SSDs in Backblaze's data". */
@@ -125,10 +148,11 @@ export function attributeNote(
   }
   const attribute = bb.attributes.find((x) => x.key === a.key)
   const raw = attribute?.raw
-  if (raw?.rate != null) {
+  if (attribute !== undefined && raw?.rate != null) {
+    const what = attribute.decoding === 'raw' ? 'a raw value of' : 'a value of'
     return {
       short: afr(raw.rate.afr),
-      long: `Backblaze: drives of this model with a raw value of ${bucketRange(raw)} failed at ${afr(raw.rate.afr)} a year (95%: ${interval(raw.rate)}; ${basis(raw.rate)}).`,
+      long: `Backblaze: drives of this model with ${what} ${bucketRange(raw, attribute.decoding)} failed at ${afr(raw.rate.afr)} a year (95%: ${interval(raw.rate)}; ${basis(raw.rate)}).`,
     }
   }
   return null

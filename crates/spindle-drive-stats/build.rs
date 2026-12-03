@@ -14,6 +14,22 @@ fn main() {
 
 const DRIVE_STATS: &str = "drive-failure-stats.json";
 
+/// The format of drive-failure-stats' JSON this code reads, and the only one it accepts.
+const FORMAT: u64 = 2;
+
+/// The decodings `src/lib.rs` knows (`Decoding`, in its order): the JSON's name and the variant.
+const DECODINGS: [(&str, &str); 9] = [
+    ("raw", "Raw"),
+    ("low32", "Low32"),
+    ("low16", "Low16"),
+    ("seagate_errors", "SeagateErrors"),
+    ("timeouts", "Timeouts"),
+    ("hours", "Hours"),
+    ("celsius", "Celsius"),
+    ("percent", "Percent"),
+    ("terabytes", "Terabytes"),
+];
+
 fn fail(message: &str) -> ! {
     panic!("\n\n{message}\n\n");
 }
@@ -181,12 +197,52 @@ fn slice<T: std::fmt::Display>(values: &[T]) -> String {
     out
 }
 
+/// The variant of `Decoding` a decoding's name is.
+fn decoding(name: &Value, what: &str) -> &'static str {
+    DECODINGS
+        .iter()
+        .find(|(n, _)| name.as_str() == Some(n))
+        .map_or_else(
+            || {
+                fail(&format!(
+                    "{DRIVE_STATS}: {what} has the decoding {name}, which this code doesn't know: port it to \
+                     src/lib.rs (Decoding) and the server's drive_stats/decode.rs"
+                ))
+            },
+            |(_, variant)| variant,
+        )
+}
+
+/// Each decoding's `Scale`, in `Decoding`'s order, from the JSON's `decodings`.
+fn scales(json: &Value) -> String {
+    let decodings = object(at(json, &["decodings"]), "decodings");
+    for name in decodings.keys() {
+        decoding(&Value::from(name.as_str()), "decodings");
+    }
+    let mut out = String::new();
+    for (name, _) in DECODINGS {
+        let what = format!("decodings.{name}.buckets");
+        let scale = match decodings.get(name).map(|d| at(d, &["buckets"]).as_str()) {
+            Some(Some("log2")) => "Log2",
+            Some(Some("linear")) => "Linear",
+            None => fail(&format!("{DRIVE_STATS}: decodings has no {name}")),
+            Some(other) => fail(&format!(
+                "{DRIVE_STATS}: {what} is {other:?}, neither log2 nor linear"
+            )),
+        };
+        let _ = write!(out, "Scale::{scale},");
+    }
+    out
+}
+
 impl<'a> Generator<'a> {
     fn new(json: &'a Value) -> Self {
-        let format = int(json, &["format"]);
-        if format != 1 {
+        let format = at(json, &["format"]);
+        if format.as_u64() != Some(FORMAT) {
             fail(&format!(
-                "{DRIVE_STATS} is of format {format}, and this code reads format 1 (src/lib.rs)"
+                "{DRIVE_STATS} is of format {format}, and this code reads only format {FORMAT} (src/lib.rs): \
+                 move drive-stats.lock to a release of format {FORMAT} (`mise run drive-stats:update`), or port \
+                 the new format"
             ));
         }
         let measures: Vec<&str> = object(at(json, &["measures"]), "measures")
@@ -231,13 +287,14 @@ impl<'a> Generator<'a> {
         let json = self.json;
         let mut out = format!(
             "pub static {name}: Data = Data {{ tag: {tag:?}, source: Source {{ name: {:?}, url: {:?}, \
-             attribution: {:?}, terms: {:?}, first_day: {:?}, last_day: {:?} }}, measures: &[",
+             attribution: {:?}, terms: {:?}, first_day: {:?}, last_day: {:?} }}, scales: [{}], measures: &[",
             text(json, &["source", "name"]),
             text(json, &["source", "url"]),
             text(json, &["source", "attribution"]),
             text(json, &["source", "terms"]),
             text(json, &["source", "first_day"]),
             text(json, &["source", "last_day"]),
+            scales(json),
         );
         for &name in &self.measures {
             let m = at(json, &["measures", name]);
@@ -443,7 +500,14 @@ impl<'a> Generator<'a> {
                 }
             }
             let [raw, normalized] = lens;
-            let _ = write!(self.attributes, "a({first},{id},{raw},{normalized}),");
+            let decoding = decoding(
+                at(attribute, &["decoding"]),
+                &format!("{key}'s attribute {id}"),
+            );
+            let _ = write!(
+                self.attributes,
+                "a({first},{id},{raw},{normalized},D::{decoding}),"
+            );
             self.attributes_len += 1;
         }
         let len = |n: u32, what: &str| {

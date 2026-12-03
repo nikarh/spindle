@@ -33,14 +33,15 @@ A workspace of four crates:
     UI), `src/gate.rs` (only the trusted proxy), `src/run.rs` (the HTTP server).
   - `src/drive_stats.rs` - Backblaze's figures for a disk: matching it to a model (ATA only; same key, kind and
     capacity within 1%, else the pooled hard disks or SSDs), the service year, rates with their intervals, and what
-    stands out. `src/drive_stats/model.rs` (model keys) and `src/drive_stats/decode.rs` (the measures' decoding) are
-    ports of drive-failure-stats' `src/model.rs` and `src/measures.rs`.
+    stands out. `src/drive_stats/model.rs` (model keys) and `src/drive_stats/decode.rs` (the decoding of the measures
+    and of the attributes' raw values, and their buckets) are ports of drive-failure-stats' `src/model.rs` and
+    `src/measures.rs`.
   - `src/import.rs` - importing Scrutiny's history.
   - `migrations/` - SQLite migrations. After changing a migration or a `query!`, run `mise run db:prepare` and
     commit `.sqlx/`.
 - `crates/spindle-drive-stats` - Backblaze's drive statistics as static data: `build.rs` turns drive-failure-stats'
   JSON (`data/`, ignored by git, from `mise run drive-stats`) into the tables of `src/lib.rs` (`DATA`), after
-  checking it against `drive-stats.lock`, and `fixture.json`, made-up data for tests, into `FIXTURE`. The tables are
+  checking it against `drive-stats.lock` (format 2 only), and `fixture.json`, made-up data for tests, into `FIXTURE`. The tables are
   rows of numbers that refer to each other by index, read through views (`Model`, `Stats`, `Attribute`); keep
   pointers and padding out of them. Only the lock, the fixture and the pinned keys (`keys/`) are committed;
   `scripts/drive-stats.sh` downloads and verifies, `mise run drive-stats:update [tag]` moves to another release.
@@ -58,7 +59,7 @@ A workspace of four crates:
 - A change to the configuration updates the README's configuration section and `dist/config.toml` in the same commit.
 - Old counts never make a disk red: only a change since the baseline (the last acknowledgement) does. Keep it so.
 - The agent never wakes a sleeping disk to read it (`-n standby`).
-- Model keys and the decoding of the measures must match drive-failure-stats (`src/model.rs`, `src/measures.rs`,
+- Model keys and the decoding of the measures and attributes must match drive-failure-stats (`src/model.rs`, `src/measures.rs`,
   `src/day.rs` and its README's measures table) exactly, test vectors included: the data was counted that way. A
   change there is ported here. Keep `metadata::comparable` and the stored history out of it.
 - Backblaze's figures inform and never set a disk's status (`health.rs`), and each one in the UI has its source line

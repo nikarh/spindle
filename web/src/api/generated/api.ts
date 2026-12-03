@@ -120,7 +120,13 @@ export type BackblazeAttribute = {
  */
 key: string, group: BackblazeGroup, 
 /**
- * The bucket of the raw value (powers of two) and of the normalized one (tens).
+ * How the raw value is decoded before it is bucketed, as drive-failure-stats names it: `celsius`, `hours`,
+ * `low32`, `raw`, …
+ */
+decoding: string, 
+/**
+ * The bucket of the decoded raw value (by value for `celsius` and `percent`, else in powers of two; `null`
+ * when it decodes to nothing) and of the normalized value (tens).
  */
 raw: BackblazeBucket | null, normalized: BackblazeBucket | null, 
 /**
@@ -151,7 +157,7 @@ rose: BackblazeSigns, };
 
 export type BackblazeBucket = { 
 /**
- * The bucket's values: `low` to `high`.
+ * The bucket's values, decoded: `low` to `high`.
  */
 low: number, high: number, 
 /**
