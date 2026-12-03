@@ -39,8 +39,8 @@ function defaultKey(detail: DeviceDetail): string | null {
   return (changed ?? detail.attributes[0])?.key ?? null
 }
 
+/** The number compared with the baseline (the raw value, decoded where the vendor packs it). */
 function shown(a: Attribute): string {
-  if (a.display === 'normalized' && a.value !== null) return count(a.value)
   if (a.current !== null) return count(a.current)
   return a.rawString ?? '—'
 }
