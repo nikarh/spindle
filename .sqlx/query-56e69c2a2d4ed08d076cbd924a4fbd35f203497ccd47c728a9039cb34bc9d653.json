@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT MAX(started_at) FROM scrubs WHERE filesystem_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "MAX(started_at)",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "56e69c2a2d4ed08d076cbd924a4fbd35f203497ccd47c728a9039cb34bc9d653"
+}

@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT key AS \"key!\", ts AS \"ts!\", raw, value, worst, thresh, raw_string, when_failed\n           FROM points p\n           WHERE device_id = ?1 AND ts = (SELECT MAX(ts) FROM points WHERE device_id = ?1 AND key = p.key)",
+  "describe": {
+    "columns": [
+      {
+        "name": "key!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "key"
+          }
+        }
+      },
+      {
+        "name": "ts!",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "ts"
+          }
+        }
+      },
+      {
+        "name": "raw",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "raw"
+          }
+        }
+      },
+      {
+        "name": "value",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "name": "worst",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "worst"
+          }
+        }
+      },
+      {
+        "name": "thresh",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "thresh"
+          }
+        }
+      },
+      {
+        "name": "raw_string",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "raw_string"
+          }
+        }
+      },
+      {
+        "name": "when_failed",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "when_failed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "be40d4f784e100c4361f43ffff33e8567ece7eeda948f557d8956f8f4753b37c"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR REPLACE INTO observations (device_id, ts, state) VALUES (?, ?, 'ok')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "5d62468ad1af57df503b3ce1a7ec8a574f51aede165d7da74f073a472b10ba3b"
+}

@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\", fsid, label, mountpoint, members, last_seen FROM filesystems\n           WHERE ?1 IS NULL OR id = ?1 ORDER BY label, fsid",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "filesystems",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "fsid",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "filesystems",
+            "name": "fsid"
+          }
+        }
+      },
+      {
+        "name": "label",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "filesystems",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "name": "mountpoint",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "filesystems",
+            "name": "mountpoint"
+          }
+        }
+      },
+      {
+        "name": "members",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "filesystems",
+            "name": "members"
+          }
+        }
+      },
+      {
+        "name": "last_seen",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "filesystems",
+            "name": "last_seen"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d663a13989b7207508c4905e447b7c257e152dd6fc63a6ac7e4f492caee5bcc6"
+}

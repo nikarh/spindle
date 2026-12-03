@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO events (ts, device_id, kind, level, message, key, old_value, new_value, imported)\n                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "c2749e58cf85a9beced2ce461e72992216efb47c80c1adae53ea34b10fa6dd36"
+}

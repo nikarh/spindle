@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE scrubs SET message = 'Resumed' WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "de02b4caac372c8eabdbb3b58a95027e9cfe8488124f84d8e475e46304b7a7d0"
+}

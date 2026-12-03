@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE self_tests SET status = ?, message = ?, finished_at = ?, remaining = NULL,\n                            lifetime_hours = ?, failing_lba = ?, kind = ?\n                     WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "06d13cf147fa62fe24d12f04ebdca891e2ae659c17ea9214c7d1ff7c0657c523"
+}

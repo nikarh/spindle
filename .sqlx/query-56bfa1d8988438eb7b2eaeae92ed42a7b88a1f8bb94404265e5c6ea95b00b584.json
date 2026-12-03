@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT ts AS \"ts!\", raw, value, raw_string, imported FROM points\n               WHERE device_id = ?1 AND key = ?2\n                 AND ts >= COALESCE((SELECT MAX(ts) FROM points WHERE device_id = ?1 AND key = ?2 AND ts <= ?3), ?3)\n               ORDER BY ts",
+  "describe": {
+    "columns": [
+      {
+        "name": "ts!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "ts"
+          }
+        }
+      },
+      {
+        "name": "raw",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "raw"
+          }
+        }
+      },
+      {
+        "name": "value",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "name": "raw_string",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "raw_string"
+          }
+        }
+      },
+      {
+        "name": "imported",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "imported"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "56bfa1d8988438eb7b2eaeae92ed42a7b88a1f8bb94404265e5c6ea95b00b584"
+}

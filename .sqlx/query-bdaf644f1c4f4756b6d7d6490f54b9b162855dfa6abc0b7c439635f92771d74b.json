@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT last_report FROM devices WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "last_report",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "devices",
+            "name": "last_report"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "bdaf644f1c4f4756b6d7d6490f54b9b162855dfa6abc0b7c439635f92771d74b"
+}

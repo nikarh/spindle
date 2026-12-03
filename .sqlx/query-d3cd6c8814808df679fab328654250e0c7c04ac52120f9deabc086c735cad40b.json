@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR REPLACE INTO points (device_id, key, ts, raw, value, worst, thresh, raw_string, when_failed)\n             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "d3cd6c8814808df679fab328654250e0c7c04ac52120f9deabc086c735cad40b"
+}

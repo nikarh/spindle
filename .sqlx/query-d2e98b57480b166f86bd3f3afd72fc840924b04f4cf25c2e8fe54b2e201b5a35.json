@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO observations (device_id, ts, state, imported) VALUES (?, ?, 'ok', 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "d2e98b57480b166f86bd3f3afd72fc840924b04f4cf25c2e8fe54b2e201b5a35"
+}

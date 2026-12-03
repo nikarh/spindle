@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE devices SET first_seen = MIN(first_seen, ?) WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "139407d85afd7f767ad08d3e1bb5c775d40dfdf1bfc056eef4d245226b005b80"
+}

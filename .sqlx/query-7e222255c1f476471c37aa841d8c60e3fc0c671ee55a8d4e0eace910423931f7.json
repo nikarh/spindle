@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO self_tests (device_id, kind, origin, started_at, status, remaining, lifetime_hours)\n                     VALUES (?, 'unknown', 'drive', ?, 'running', ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "7e222255c1f476471c37aa841d8c60e3fc0c671ee55a8d4e0eace910423931f7"
+}

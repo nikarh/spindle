@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE scrubs SET status = ?, finished_at = ?, bytes_done = ?, read_errors = ?, csum_errors = ?,\n                verify_errors = ?, super_errors = ?, uncorrectable_errors = ?, corrected_errors = ?,\n                per_device = ?, message = COALESCE(?, message)\n         WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": []
+  },
+  "hash": "9d2a81195b101b7a3fbaff4ae9865fe110b3344f560302c132d7b053aa5be04c"
+}

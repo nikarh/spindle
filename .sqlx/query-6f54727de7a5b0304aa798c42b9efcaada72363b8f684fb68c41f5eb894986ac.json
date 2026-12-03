@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE scrubs SET status = 'failed', finished_at = ?, message = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "6f54727de7a5b0304aa798c42b9efcaada72363b8f684fb68c41f5eb894986ac"
+}

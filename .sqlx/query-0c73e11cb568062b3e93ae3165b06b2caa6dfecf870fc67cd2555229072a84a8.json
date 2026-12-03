@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT key AS \"key!\", ts AS \"ts!\", raw, value, when_failed, raw_string, imported\n           FROM points WHERE device_id = ? ORDER BY key, ts",
+  "describe": {
+    "columns": [
+      {
+        "name": "key!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "key"
+          }
+        }
+      },
+      {
+        "name": "ts!",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "ts"
+          }
+        }
+      },
+      {
+        "name": "raw",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "raw"
+          }
+        }
+      },
+      {
+        "name": "value",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "name": "when_failed",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "when_failed"
+          }
+        }
+      },
+      {
+        "name": "raw_string",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "raw_string"
+          }
+        }
+      },
+      {
+        "name": "imported",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "imported"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "0c73e11cb568062b3e93ae3165b06b2caa6dfecf870fc67cd2555229072a84a8"
+}

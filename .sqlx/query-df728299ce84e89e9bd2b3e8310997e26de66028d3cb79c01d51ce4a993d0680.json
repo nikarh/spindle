@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT kind, lifetime_hours FROM self_tests WHERE device_id = ? AND status != 'running'",
+  "describe": {
+    "columns": [
+      {
+        "name": "kind",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "self_tests",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "lifetime_hours",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "self_tests",
+            "name": "lifetime_hours"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "df728299ce84e89e9bd2b3e8310997e26de66028d3cb79c01d51ce4a993d0680"
+}

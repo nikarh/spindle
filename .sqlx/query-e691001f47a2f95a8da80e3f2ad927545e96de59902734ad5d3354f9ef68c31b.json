@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT MIN(ts) FROM points WHERE device_id = ? AND key = ? AND imported = 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "MIN(ts)",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e691001f47a2f95a8da80e3f2ad927545e96de59902734ad5d3354f9ef68c31b"
+}

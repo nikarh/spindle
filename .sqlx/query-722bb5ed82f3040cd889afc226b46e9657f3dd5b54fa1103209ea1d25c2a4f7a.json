@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE devices SET protocol = ?, model = ?, family = ?, serial = ?, firmware = ?, capacity = ?,\n                        rotation = ?, name = ?, last_seen = ?, last_report = ?\n                 WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": []
+  },
+  "hash": "722bb5ed82f3040cd889afc226b46e9657f3dd5b54fa1103209ea1d25c2a4f7a"
+}

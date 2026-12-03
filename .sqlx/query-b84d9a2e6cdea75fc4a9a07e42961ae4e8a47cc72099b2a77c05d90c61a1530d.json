@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO scrubs (filesystem_id, origin, started_at, status, bytes_total)\n                       VALUES (?, 'external', ?, 'running', ?) RETURNING id AS \"id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b84d9a2e6cdea75fc4a9a07e42961ae4e8a47cc72099b2a77c05d90c61a1530d"
+}

@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# A stand-in for btrfs in development: `filesystem show` from dev/sysfs, and scrubs of the dev filesystems that take
+# two minutes and write btrfs-progs' status file as they go.
+set -euo pipefail
+dev="${SPINDLE_DEV_DIR:?}"
+status_dir="$dev/btrfs-status"
+mkdir -p "$status_dir"
+fsid_of() { awk -v m="$1" '$1 == m {print $2}' "$dev/mounts.map"; }
+case "$1 $2" in
+  "filesystem show")
+    mnt="${*: -1}"; fsid="$(fsid_of "$mnt")"
+    echo "Label: 'x'  uuid: $fsid"
+    i=1; for d in "$dev/sysfs/fs/btrfs/$fsid/devices/"*; do
+      echo "	devid    $i size 4000787030016 used 3000000000000 path /dev/$(basename "$d")"; i=$((i+1)); done ;;
+  "scrub cancel")
+    fsid="$(fsid_of "${*: -1}")"; touch "$status_dir/$fsid.cancel" ;;
+  "scrub start"|"scrub resume")
+    mnt="${*: -1}"; fsid="$(fsid_of "$mnt")"
+    devices=$(ls "$dev/sysfs/fs/btrfs/$fsid/devices" | wc -l)
+    used=$(cat "$dev/sysfs/fs/btrfs/$fsid/allocation/data/disk_used")
+    per=$((used / devices))
+    start=$(date +%s); rm -f "$status_dir/$fsid.cancel"
+    trap 'canceled=1' TERM INT
+    canceled=0
+    for step in $(seq 1 24); do
+      [ -f "$status_dir/$fsid.cancel" ] && canceled=1
+      done_bytes=$((per / 24 * step)); fin=$([ "$step" = 24 ] && echo 1 || echo 0)
+      [ "$canceled" = 1 ] && fin=0
+      csum=$([ "$step" -ge 12 ] && [ "${SPINDLE_FAKE_CSUM:-0}" = 1 ] && echo 2 || echo 0)
+      {
+        echo "scrub status:1"
+        for d in $(seq 1 "$devices"); do
+          c=$([ "$d" = 1 ] && echo "$csum" || echo 0)
+          echo "$fsid:$d|data_extents_scrubbed:1|tree_extents_scrubbed:1|data_bytes_scrubbed:$done_bytes|tree_bytes_scrubbed:0|read_errors:0|csum_errors:$c|verify_errors:0|no_csum:0|csum_discards:0|super_errors:0|malloc_errors:0|uncorrectable_errors:0|corrected_errors:$c|last_physical:$done_bytes|t_start:$start|t_resumed:0|duration:$(( $(date +%s) - start ))|canceled:$canceled|finished:$fin"
+        done
+      } > "$status_dir/scrub.status.$fsid"
+      [ "$canceled" = 1 ] && exit 1
+      [ "$fin" = 1 ] && exit 0
+      sleep 5
+    done ;;
+  *) echo "fake btrfs: unsupported: $*" >&2; exit 1 ;;
+esac

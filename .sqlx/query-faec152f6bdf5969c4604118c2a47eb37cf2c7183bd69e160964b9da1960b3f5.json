@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO points (device_id, key, ts, raw, value, worst, thresh, raw_string, when_failed,\n                                           imported)\n             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "faec152f6bdf5969c4604118c2a47eb37cf2c7183bd69e160964b9da1960b3f5"
+}

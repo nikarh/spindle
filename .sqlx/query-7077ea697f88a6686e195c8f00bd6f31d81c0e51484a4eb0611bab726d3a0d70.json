@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT MAX(ts) FROM observations WHERE device_id = ? AND state = 'ok'",
+  "describe": {
+    "columns": [
+      {
+        "name": "MAX(ts)",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "7077ea697f88a6686e195c8f00bd6f31d81c0e51484a4eb0611bab726d3a0d70"
+}

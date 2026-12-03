@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO devices (id, ident, protocol, first_seen, last_seen) VALUES (1, 'x', 'ata', 0, 0)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "30eae0b460ed11efb4d51258137878fb5dc86169b57e47f2fdc512910d612117"
+}

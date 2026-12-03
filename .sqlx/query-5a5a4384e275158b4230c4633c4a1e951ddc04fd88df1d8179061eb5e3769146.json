@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO filesystems (fsid, label, mountpoint, members, first_seen, last_seen)\n               VALUES (?, ?, ?, ?, ?, ?)\n               ON CONFLICT (fsid) DO UPDATE SET label = excluded.label, mountpoint = excluded.mountpoint,\n                                                members = excluded.members, last_seen = excluded.last_seen\n               RETURNING id AS \"id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "filesystems",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5a5a4384e275158b4230c4633c4a1e951ddc04fd88df1d8179061eb5e3769146"
+}

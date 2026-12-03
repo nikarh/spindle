@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO acknowledgements (device_id, ts, note) VALUES (?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "05b7ed410532691999bd06b6d8b8ebcea0a692010fd8fdd96c1cab3b2cb59cbe"
+}

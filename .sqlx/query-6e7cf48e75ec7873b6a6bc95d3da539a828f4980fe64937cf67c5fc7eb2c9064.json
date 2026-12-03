@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT worst, thresh FROM points WHERE device_id = ? AND key = ? ORDER BY ts DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "worst",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "worst"
+          }
+        }
+      },
+      {
+        "name": "thresh",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "thresh"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "6e7cf48e75ec7873b6a6bc95d3da539a828f4980fe64937cf67c5fc7eb2c9064"
+}
