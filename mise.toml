@@ -14,9 +14,17 @@ run = "npm ci --no-audit --no-fund"
 sources = ["package.json", "package-lock.json"]
 outputs = ["node_modules/.package-lock.json"]
 
+[tasks.drive-stats]
+description = "Download and verify the Backblaze drive statistics drive-stats.lock names (built into the server); nothing when they're there"
+run = "scripts/drive-stats.sh fetch"
+
+[tasks."drive-stats:update"]
+description = "Move to another drive-failure-stats data release and rewrite the lock: mise run drive-stats:update [tag] (default: the newest)"
+run = "scripts/drive-stats.sh update"
+
 [tasks.dev]
 description = "Run the agent on fixtures (fake smartctl and btrfs), the server (dev/config.toml) and the Vite dev server at http://localhost:5173"
-depends = ["web:install"]
+depends = ["web:install", "drive-stats"]
 run = "scripts/dev.sh"
 
 [tasks.fmt]
@@ -26,7 +34,7 @@ run = ["cargo fmt --all", "npm --prefix web run format"]
 
 [tasks.lint]
 description = "rustfmt check, clippy, oxfmt check, oxlint and the TypeScript type check"
-depends = ["web:install"]
+depends = ["web:install", "drive-stats"]
 run = [
   "cargo fmt --all --check",
   "cargo clippy --locked --workspace --all-targets",
@@ -37,10 +45,12 @@ run = [
 
 [tasks.test]
 description = "Run the Rust tests (which also regenerate the frontend API types)"
+depends = ["drive-stats"]
 run = "cargo test --locked --workspace"
 
 [tasks.bindings]
 description = "Regenerate web/src/api/generated from the Rust API types"
+depends = ["drive-stats"]
 run = "cargo test --locked -p spindle export_bindings"
 
 [tasks.deny]
@@ -64,7 +74,7 @@ run = "npm run build"
 
 [tasks.build]
 description = "Release build with the frontend embedded"
-depends = ["web:build"]
+depends = ["web:build", "drive-stats"]
 run = "cargo build --locked --release --workspace"
 
 [tasks.docker]
@@ -73,7 +83,7 @@ run = "docker build -t spindle:dev ."
 
 [tasks.package]
 description = "Static release builds of the agent and the server, and the agent's Arch Linux package, in out/"
-depends = ["web:build"]
+depends = ["web:build", "drive-stats"]
 tools = { zig = "0.17.1", nfpm = "2.49.0", "github:rust-cross/cargo-zigbuild" = "0.24.1" }
 run = "scripts/package.sh"
 
@@ -84,6 +94,7 @@ run = "scripts/scrutiny-metadata.sh"
 
 [tasks."db:prepare"]
 description = "Refresh .sqlx/ after changing a query or migration"
+depends = ["drive-stats"]
 tools = { "cargo:sqlx-cli" = { version = "0.9.1", default-features = "false", features = "sqlite" } }
 run = """
 set -euo pipefail

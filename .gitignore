@@ -2,3 +2,4 @@
 /dev
 /out
 /ci-rootfs/
+/crates/spindle-drive-stats/data/

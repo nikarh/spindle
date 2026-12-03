@@ -1,0 +1,9 @@
+# The drive-failure-stats release (https://github.com/nikarh/drive-failure-stats) the server is built with,
+# and the SHA-512 of each of its files used. `mise run drive-stats:update [tag]` writes it;
+# `mise run drive-stats` downloads and verifies the files into crates/spindle-drive-stats/data/.
+tag data-2026-q3
+651242f4518dd37879cdbb5e41c45320430a5db7999452dd9339076b212c748789898bd61f277bf73ec181987f77a9021837e0501516b0a13792a67372482bdf  drive-failure-stats.json
+2088984d931f6a135fa46cdf0fb5a315e789e0230e4c9492ed5f119ec099b51d45ded00417a6b9a78864a2be941f7c33425be6008f1f4b86db21210ba4ff9ff4  NOTICE.md
+e2ad27140142c730cc11e2f24d776b9749a14fef9f54bf84ea399f8d91dfd840792cb378821d7f7492f77480bb48e6bed2bf5d42d8d9dc0e9b56123f121bfdbe  SHA512SUMS
+437ed5bdb6b1ebe0b6c897a27147d436b6761b10bf1a0594c8074031e13d4d132981850abe5434d060849e2a557db3a3be8c8b8ef48f5db1ee8cdb87b85e426b  SHA512SUMS.sig
+04786c03d888ee4fb35ced227e257a522b9bc566172021b1364aed4fe7821ac0c619bb2a65a2fcf475806fe191efa0e60064a93321deac5e1a4cf66f49cb164a  SHA512SUMS.asc

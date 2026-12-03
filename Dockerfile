@@ -11,6 +11,20 @@ RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
 
+# Backblaze's drive statistics, which the server compiles in: the release drive-stats.lock names, downloaded and
+# verified (both signatures, the checksums and the lock) by the same script as `mise run drive-stats`. The same for
+# every architecture. CI uses this stage too (`--target drive-stats --output`): it needs OpenSSL 3.5 for ML-DSA.
+FROM --platform=$BUILDPLATFORM alpine:3.23 AS drive-stats-fetch
+RUN apk add --no-cache bash coreutils curl gnupg openssl
+WORKDIR /src
+COPY scripts/drive-stats.sh scripts/
+COPY crates/spindle-drive-stats/drive-stats.lock crates/spindle-drive-stats/
+COPY crates/spindle-drive-stats/keys crates/spindle-drive-stats/keys
+RUN scripts/drive-stats.sh fetch
+
+FROM scratch AS drive-stats
+COPY --from=drive-stats-fetch /src/crates/spindle-drive-stats/data/ /
+
 # A static musl binary, built natively for each target platform.
 FROM rust:1.100.1-alpine AS build
 RUN apk add --no-cache musl-dev gcc
@@ -20,6 +34,7 @@ COPY .cargo .cargo
 COPY .sqlx .sqlx
 COPY crates crates
 COPY --from=web /src/web/dist web/dist
+COPY --from=drive-stats / crates/spindle-drive-stats/data/
 # Appended to the version (`--version`), e.g. -dev+abc1234 for a build of a branch.
 ARG SPINDLE_VERSION_SUFFIX=""
 RUN --mount=type=cache,target=/usr/local/cargo/registry \

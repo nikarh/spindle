@@ -1398,6 +1398,7 @@ dependencies = [
  "pico-args",
  "serde",
  "serde_json",
+ "spindle-drive-stats",
  "spindle-varlink",
  "sqlx",
  "thiserror",
@@ -1416,6 +1417,14 @@ dependencies = [
  "serde",
  "serde_json",
  "spindle-varlink",
+]
+
+[[package]]
+name = "spindle-drive-stats"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

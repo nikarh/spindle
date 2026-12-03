@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/spindle", "crates/spindle-agent", "crates/spindle-varlink"]
+members = ["crates/spindle", "crates/spindle-agent", "crates/spindle-drive-stats", "crates/spindle-varlink"]
 
 [workspace.package]
 version = "0.1.0"

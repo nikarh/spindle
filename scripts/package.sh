@@ -4,7 +4,8 @@
 #
 #   scripts/package.sh [x86_64|aarch64]
 #
-# Needs zig, cargo-zigbuild and nfpm (mise run package installs them) and a built frontend (web/dist).
+# Needs zig, cargo-zigbuild and nfpm (mise run package installs them), a built frontend (web/dist) and the drive
+# statistics (mise run drive-stats).
 set -euo pipefail
 arch=${1:-x86_64}
 case "${arch}" in
@@ -36,4 +37,7 @@ SPINDLE_ARCH=${goarch} SPINDLE_PKG_VERSION=${pkg_version} nfpm package --config 
   --packager archlinux --target "out/spindle-agent-${arch}.pkg.tar.zst"
 cp "${release}/spindle-agent" "out/spindle-agent-${arch}"
 cp "${release}/spindle" "out/spindle-${arch}"
-echo "out/spindle-agent-${arch}.pkg.tar.zst (${pkg_version}), out/spindle-agent-${arch}, out/spindle-${arch}"
+# Where the server's compiled-in Backblaze data comes from, and Backblaze's conditions: shipped next to the binaries
+# (not in the image).
+cp crates/spindle-drive-stats/data/NOTICE.md out/NOTICE.md
+echo "out/spindle-agent-${arch}.pkg.tar.zst (${pkg_version}), out/spindle-agent-${arch}, out/spindle-${arch}, out/NOTICE.md"

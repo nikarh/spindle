@@ -213,9 +213,35 @@ and it shows as missing until it is found. Forget a disk that is gone from its p
 - `mise run package`: the static binaries of the agent and the server, and the agent's Arch package, in `out/`.
 - `mise run docker`: the server's image.
 - `mise run metadata`: regenerates the attribute metadata from Scrutiny's source.
+- `mise run drive-stats`: Backblaze's drive statistics (below). The tasks that build run it first.
 
-The workspace has three crates: `crates/spindle` (the server), `crates/spindle-agent` and `crates/spindle-varlink`
-(the Varlink wire format and the agent's interface, shared by both).
+### Backblaze's drive statistics
+
+The server compiles in drive-failure-stats' JSON (about 850 KB), but the repository holds only
+`crates/spindle-drive-stats/drive-stats.lock`: the release (`data-YYYY-qN`) and the SHA-512 of each of its files used.
+`mise run drive-stats` downloads them into `crates/spindle-drive-stats/data/` (ignored by git) and checks them before
+using them: both signatures of `SHA512SUMS`, then every file against `SHA512SUMS` and against the lock. Anything that
+doesn't verify is refused. When the files are there and match the lock, it does nothing. The build
+(`crates/spindle-drive-stats/build.rs`) checks the JSON against the lock again and fails, naming the task, when it is
+missing or another file; it turns the JSON into static Rust, so nothing is parsed at run time.
+
+`mise run drive-stats:update [tag]` moves to another release (by default the newest) and rewrites the lock. A data
+update is a commit to `main` and reaches the `main` image; there are no releases for data alone.
+
+The signatures are checked with drive-failure-stats' release keys, pinned in `crates/spindle-drive-stats/keys/`
+(`scripts/drive-stats.sh` refuses keys with other fingerprints):
+
+- ML-DSA-87, `signing-key.pem`, checked with `openssl pkeyutl` (OpenSSL 3.5 or later). Its fingerprint, the SHA-384
+  of its DER encoding, is
+  `81c01de19590cb222deed220b88ed9c01c02b52628a80ab49517a0bbaf83e2bee7c59251908d3dab258cabff72852d41`.
+- ed25519 (GnuPG), `signing-key.asc`: `D148923F974FD343564F8B04785AAE915321A4F0`.
+
+Where OpenSSL is older (CI's runners), the Dockerfile's `drive-stats` stage does the same in Alpine:
+`docker build --target drive-stats --output type=local,dest=crates/spindle-drive-stats/data .`
+
+The workspace has four crates: `crates/spindle` (the server), `crates/spindle-agent`, `crates/spindle-varlink`
+(the Varlink wire format and the agent's interface, shared by both) and `crates/spindle-drive-stats` (Backblaze's drive
+statistics as static data, compiled only when the data changes).
 
 ## License
 
@@ -223,3 +249,16 @@ MIT OR Apache-2.0, at your option.
 
 `crates/spindle/src/metadata/scrutiny.json` is derived from Scrutiny's attribute metadata, copyright Jason
 Kulatunga, under the MIT license.
+
+The Backblaze figures, which the server's binary and image carry (`crates/spindle-drive-stats`, built from
+drive-failure-stats' releases), are derived from
+[Backblaze Drive Stats](https://www.backblaze.com/cloud-storage/resources/hard-drive-test-data). They are not under
+MIT or Apache-2.0: Backblaze's conditions for that data apply
+([how you can use the data](https://www.backblaze.com/cloud-storage/resources/hard-drive-test-data#howYouCanUseTheData)):
+
+1. cite Backblaze as the source if you use the data;
+2. you are solely responsible for how you use the data;
+3. you may sell derivative works based on the data, but not the data itself.
+
+The UI cites Backblaze under every figure, and the binaries come with drive-failure-stats' `NOTICE.md`. Spindle is not
+affiliated with or endorsed by Backblaze.

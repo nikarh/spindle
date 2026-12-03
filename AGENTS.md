@@ -11,7 +11,7 @@ anonymized (`TEST0001`-style serials, made-up WWNs, no FARM logs or local times)
 
 ## Layout
 
-A workspace of three crates:
+A workspace of four crates:
 
 - `crates/spindle-agent` - the host agent: root, stateless, a fixed set of Varlink calls on a unix socket. It runs
   smartctl and btrfs and reads sysfs and mountinfo; it decides nothing. `src/service.rs` answers the calls,
@@ -34,6 +34,10 @@ A workspace of three crates:
   - `src/import.rs` - importing Scrutiny's history.
   - `migrations/` - SQLite migrations. After changing a migration or a `query!`, run `mise run db:prepare` and
     commit `.sqlx/`.
+- `crates/spindle-drive-stats` - Backblaze's drive statistics as static data: `build.rs` turns drive-failure-stats'
+  JSON (`data/`, ignored by git, from `mise run drive-stats`) into the types of `src/lib.rs`, after checking it
+  against `drive-stats.lock`. Only the lock and the pinned keys (`keys/`) are committed; `scripts/drive-stats.sh`
+  downloads and verifies, `mise run drive-stats:update [tag]` moves to another release.
 - `web/` - the React UI. `web/src/api/generated/` is generated from `crates/spindle/src/api.rs` by
   `mise run bindings` (`cargo test` does it too); never edit it by hand.
 - `dist/` - the agent's systemd unit, sysusers and tmpfiles entries and package config, and the server's example
