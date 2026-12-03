@@ -31,6 +31,20 @@ self-test fails, or the disk itself says it is failing.
     and resume one from the UI too.
   - A scrub that stops with the agent is resumed when the agent is back.
   - Scrubs started outside Spindle are noticed too.
+- **Backblaze's drive statistics** on each ATA disk's page, from
+  [Backblaze Drive Stats](https://www.backblaze.com/cloud-storage/resources/hard-drive-test-data) (as
+  [drive-failure-stats](https://github.com/nikarh/drive-failure-stats) aggregates it, compiled in, no network):
+  - the annualized failure rate of the disk's model, with its 95% interval, and of the model's drives that went into
+    service the same year as the disk (estimated from its power-on hours);
+  - each of the disk's values decoded as Backblaze's are, the range it falls in and how often drives in that range
+    failed, against drives at zero;
+  - every SMART attribute's bucket, raw and normalized, and its failure rate for the model, and what stands out:
+    the likely failure mode (media, interface or mechanical), next to what the model's failed drives showed;
+  - a disk Backblaze doesn't run is matched to nothing: the figures are then those of all its hard disks or SSDs,
+    and say so. A model matches only on its model number, kind (SSD or not) and capacity (within 1%). NVMe and SCSI
+    disks get nothing: Backblaze runs none.
+
+  The figures inform: they never change a disk's status.
 - **Imports Scrutiny's history** (see below). Attribute names, descriptions and Backblaze failure rates come from
   [Scrutiny](https://github.com/AnalogJ/scrutiny)'s metadata.
 

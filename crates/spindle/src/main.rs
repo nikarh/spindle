@@ -11,6 +11,7 @@ mod api;
 mod app;
 mod config;
 mod db;
+mod drive_stats;
 mod gate;
 mod health;
 mod import;

@@ -7,10 +7,12 @@ import { useAction, useDevice, useHistory } from '../api/hooks'
 import { Findings, LevelBadge } from '../components/Status'
 import { StepChart } from '../components/StepChart'
 import { Empty, Facts, Failed, Loading, Section, Table } from '../components/ui'
+import { attributeNote } from '../lib/backblaze'
 import { bytes, count, date, dateTime, hours, percent, relative } from '../lib/format'
 import { filesystemHref } from '../lib/router'
 import { useNow } from '../lib/useNow'
 import { taskLabel } from '../lib/tasks'
+import { BackblazePanel, SourceLine } from './Backblaze'
 import { EventList } from './Events'
 import { cx } from '../lib/cx'
 import classes from './screens.module.css'
@@ -99,6 +101,14 @@ function Chart({
             ` Disks with this value fail at ${percent(attribute.failureRate)} a year (Backblaze).`}
         </div>
       )}
+      {attribute !== undefined &&
+        detail.backblaze !== null &&
+        attributeNote(detail, attribute) !== null && (
+          <div className={classes.chartNote}>
+            {attributeNote(detail, attribute)?.long}
+            <SourceLine source={detail.backblaze.source} />
+          </div>
+        )}
     </div>
   )
 }
@@ -126,6 +136,11 @@ function Attributes({
           <th data-num>Worst</th>
           <th data-num>Threshold</th>
           <th>Raw</th>
+          {detail.backblaze !== null && (
+            <th data-num title="Backblaze: how often drives with such a value failed, a year">
+              Backblaze
+            </th>
+          )}
         </tr>
       </thead>
       <tbody>
@@ -158,6 +173,11 @@ function Attributes({
                 {a.whenFailed !== null && ` (failed ${a.whenFailed})`}
               </td>
               <td className="mono">{a.rawString ?? (a.raw === null ? '—' : String(a.raw))}</td>
+              {detail.backblaze !== null && (
+                <td data-num title={attributeNote(detail, a)?.long}>
+                  {attributeNote(detail, a)?.short ?? '—'}
+                </td>
+              )}
             </tr>
           )
         })}
@@ -420,12 +440,18 @@ export function Disk({ id }: { id: number }) {
             chartRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
           }}
         />
+        {detail.backblaze !== null && <SourceLine source={detail.backblaze.source} />}
       </Section>
       <Section title="Disk">
         <div className={cx('panel', classes.block)}>
           <Facts items={facts} />
         </div>
       </Section>
+      {detail.backblaze !== null && (
+        <Section title="Backblaze">
+          <BackblazePanel detail={detail} />
+        </Section>
+      )}
       <Section title="Self-tests">
         <Tests tests={detail.tests} />
       </Section>

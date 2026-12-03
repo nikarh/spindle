@@ -75,6 +75,175 @@ changes: number,
  */
 failureRate: number | null, thresholds: Array<Threshold>, };
 
+/**
+ * Backblaze's figures for a disk. They inform; they never set a disk's status.
+ */
+export type Backblaze = { 
+/**
+ * The disk's model in Backblaze's data (same model number, kind and capacity), if Backblaze runs it.
+ */
+model: BackblazeModel | null, 
+/**
+ * `hdd` or `ssd`: all of Backblaze's hard disks or SSDs, for what the model has no figures of, and for
+ * everything when no model matched.
+ */
+pool: string, 
+/**
+ * Why no model matched.
+ */
+unmatched: string | null, 
+/**
+ * The year the disk went into service, estimated: its earliest reading less its power-on hours.
+ */
+serviceYear: number | null, 
+/**
+ * The model's drives that went into service that year.
+ */
+cohort: BackblazeRate | null, 
+/**
+ * The disk's values decoded as Backblaze's are, and how drives with such values failed.
+ */
+measures: Array<BackblazeMeasure>, 
+/**
+ * What the failed drives showed before they failed: the model's, or the pool's.
+ */
+beforeFailure: BackblazeBefore, beforeFailurePooled: boolean, 
+/**
+ * Per SMART attribute the disk reports and the model has figures of: how drives with values like the disk's
+ * failed. Empty without a model.
+ */
+attributes: Array<BackblazeAttribute>, source: BackblazeSource, };
+
+export type BackblazeAttribute = { 
+/**
+ * `ata.5`.
+ */
+key: string, group: BackblazeGroup, 
+/**
+ * The bucket of the raw value (powers of two) and of the normalized one (tens).
+ */
+raw: BackblazeBucket | null, normalized: BackblazeBucket | null, 
+/**
+ * A bucket's rate is well above the model's: at least twice it, and the interval clear of it.
+ */
+standsOut: boolean, };
+
+/**
+ * Of the drives that failed: how many showed media, interface or mechanical trouble.
+ */
+export type BackblazeBefore = { failures: number, 
+/**
+ * Had no media, interface or mechanical values at all on their last day.
+ */
+noSmart: number, 
+/**
+ * Had a value above zero in the group on their last day.
+ */
+present: BackblazeSigns, 
+/**
+ * Had values from at least 30 days before.
+ */
+withHistory: number, 
+/**
+ * Of those: a value of the group rose since then.
+ */
+rose: BackblazeSigns, };
+
+export type BackblazeBucket = { 
+/**
+ * The bucket's values: `low` to `high`.
+ */
+low: number, high: number, 
+/**
+ * Drives with a value in it; `null`: none of the model's ever had one.
+ */
+rate: BackblazeRate | null, 
+/**
+ * The share of the model's drive days spent in it.
+ */
+share: number, standsOut: boolean, };
+
+/**
+ * What a measure says about a drive.
+ */
+export type BackblazeGroup = "media" | "interface" | "mechanical" | "usage";
+
+export type BackblazeMeasure = { 
+/**
+ * drive-failure-stats' name: `pending_sectors`.
+ */
+name: string, group: BackblazeGroup, unit: string, 
+/**
+ * The disk's attribute it is decoded from (`ata.197`); `null` for one computed from others.
+ */
+key: string | null, 
+/**
+ * The disk's value, decoded.
+ */
+value: number, 
+/**
+ * The range it is in: `low` to `high` (`null`: and up).
+ */
+low: number, high: number | null, 
+/**
+ * Drives while in that range; `null`: none were.
+ */
+rate: BackblazeRate | null, 
+/**
+ * What it is compared with: drives at 0 (error counts) or all drives (`zero` false).
+ */
+reference: BackblazeRate | null, zero: boolean, 
+/**
+ * From all hard disks or SSDs: the model has no figures of it.
+ */
+pooled: boolean, 
+/**
+ * Its rate is well above the reference: at least twice it, and the interval clear of it.
+ */
+standsOut: boolean, };
+
+export type BackblazeModel = { 
+/**
+ * The model number matched on.
+ */
+key: string, 
+/**
+ * How Backblaze writes it.
+ */
+names: Array<string>, capacity: number, 
+/**
+ * Every drive of the model.
+ */
+rate: BackblazeRate, 
+/**
+ * When Backblaze ran it.
+ */
+firstDay: string, lastDay: string, };
+
+/**
+ * An annualized failure rate: failures / drive days × 365, with its 95% interval (Poisson).
+ */
+export type BackblazeRate = { drives: number | null, driveDays: number, failures: number, 
+/**
+ * Fractions: 0.012 is 1.2% a year.
+ */
+afr: number, low: number, high: number, };
+
+export type BackblazeSigns = { media: number, interface: number, mechanical: number, 
+/**
+ * In no group.
+ */
+none: number, };
+
+/**
+ * Where the figures come from, for the line under each of them.
+ */
+export type BackblazeSource = { name: string, url: string, attribution: string, terms: string, firstDay: string, lastDay: string, 
+/**
+ * The drive-failure-stats release.
+ */
+tag: string, };
+
 export type DeviceDetail = { device: DeviceSummary, firmware: string, attributes: Array<Attribute>, 
 /**
  * Newest first.
@@ -87,7 +256,11 @@ acknowledgements: Array<Acknowledgement>,
 /**
  * How long tests take, minutes, as the disk says.
  */
-shortMinutes: number | null, longMinutes: number | null, schedule: Array<Planned>, };
+shortMinutes: number | null, longMinutes: number | null, schedule: Array<Planned>, 
+/**
+ * What Backblaze's drive statistics say about disks like this one: ATA disks only.
+ */
+backblaze: Backblaze | null, };
 
 export type DeviceSummary = { id: number, ident: string, 
 /**

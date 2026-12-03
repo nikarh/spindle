@@ -353,6 +353,176 @@ pub struct DeviceDetail {
     pub short_minutes: Option<i64>,
     pub long_minutes: Option<i64>,
     pub schedule: Vec<Planned>,
+    /// What Backblaze's drive statistics say about disks like this one: ATA disks only.
+    pub backblaze: Option<Backblaze>,
+}
+
+/// Backblaze's figures for a disk. They inform; they never set a disk's status.
+#[derive(Debug, Serialize, Clone)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct Backblaze {
+    /// The disk's model in Backblaze's data (same model number, kind and capacity), if Backblaze runs it.
+    pub model: Option<BackblazeModel>,
+    /// `hdd` or `ssd`: all of Backblaze's hard disks or SSDs, for what the model has no figures of, and for
+    /// everything when no model matched.
+    pub pool: String,
+    /// Why no model matched.
+    pub unmatched: Option<String>,
+    /// The year the disk went into service, estimated: its earliest reading less its power-on hours.
+    pub service_year: Option<i32>,
+    /// The model's drives that went into service that year.
+    pub cohort: Option<BackblazeRate>,
+    /// The disk's values decoded as Backblaze's are, and how drives with such values failed.
+    pub measures: Vec<BackblazeMeasure>,
+    /// What the failed drives showed before they failed: the model's, or the pool's.
+    pub before_failure: BackblazeBefore,
+    pub before_failure_pooled: bool,
+    /// Per SMART attribute the disk reports and the model has figures of: how drives with values like the disk's
+    /// failed. Empty without a model.
+    pub attributes: Vec<BackblazeAttribute>,
+    pub source: BackblazeSource,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct BackblazeModel {
+    /// The model number matched on.
+    pub key: String,
+    /// How Backblaze writes it.
+    pub names: Vec<String>,
+    pub capacity: i64,
+    /// Every drive of the model.
+    pub rate: BackblazeRate,
+    /// When Backblaze ran it.
+    pub first_day: String,
+    pub last_day: String,
+}
+
+/// An annualized failure rate: failures / drive days × 365, with its 95% interval (Poisson).
+#[derive(Debug, Serialize, Clone, PartialEq)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct BackblazeRate {
+    pub drives: Option<i64>,
+    pub drive_days: i64,
+    pub failures: i64,
+    /// Fractions: 0.012 is 1.2% a year.
+    pub afr: f64,
+    pub low: f64,
+    pub high: f64,
+}
+
+/// What a measure says about a drive.
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
+#[serde(rename_all = "camelCase")]
+pub enum BackblazeGroup {
+    /// The surface: sectors that couldn't be read or were replaced.
+    Media,
+    /// The link to the host: cable, connector, controller.
+    Interface,
+    /// Heads, motor, the sealed enclosure.
+    Mechanical,
+    /// How much and how the drive was used: age, temperature, cycles, data moved.
+    Usage,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct BackblazeMeasure {
+    /// drive-failure-stats' name: `pending_sectors`.
+    pub name: String,
+    pub group: BackblazeGroup,
+    pub unit: String,
+    /// The disk's attribute it is decoded from (`ata.197`); `null` for one computed from others.
+    pub key: Option<String>,
+    /// The disk's value, decoded.
+    pub value: i64,
+    /// The range it is in: `low` to `high` (`null`: and up).
+    pub low: i64,
+    pub high: Option<i64>,
+    /// Drives while in that range; `null`: none were.
+    pub rate: Option<BackblazeRate>,
+    /// What it is compared with: drives at 0 (error counts) or all drives (`zero` false).
+    pub reference: Option<BackblazeRate>,
+    pub zero: bool,
+    /// From all hard disks or SSDs: the model has no figures of it.
+    pub pooled: bool,
+    /// Its rate is well above the reference: at least twice it, and the interval clear of it.
+    pub stands_out: bool,
+}
+
+/// Of the drives that failed: how many showed media, interface or mechanical trouble.
+#[derive(Debug, Serialize, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct BackblazeBefore {
+    pub failures: i64,
+    /// Had no media, interface or mechanical values at all on their last day.
+    pub no_smart: i64,
+    /// Had a value above zero in the group on their last day.
+    pub present: BackblazeSigns,
+    /// Had values from at least 30 days before.
+    pub with_history: i64,
+    /// Of those: a value of the group rose since then.
+    pub rose: BackblazeSigns,
+}
+
+#[derive(Debug, Serialize, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct BackblazeSigns {
+    pub media: i64,
+    pub interface: i64,
+    pub mechanical: i64,
+    /// In no group.
+    pub none: i64,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct BackblazeAttribute {
+    /// `ata.5`.
+    pub key: String,
+    pub group: BackblazeGroup,
+    /// The bucket of the raw value (powers of two) and of the normalized one (tens).
+    pub raw: Option<BackblazeBucket>,
+    pub normalized: Option<BackblazeBucket>,
+    /// A bucket's rate is well above the model's: at least twice it, and the interval clear of it.
+    pub stands_out: bool,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct BackblazeBucket {
+    /// The bucket's values: `low` to `high`.
+    pub low: i64,
+    pub high: i64,
+    /// Drives with a value in it; `null`: none of the model's ever had one.
+    pub rate: Option<BackblazeRate>,
+    /// The share of the model's drive days spent in it.
+    pub share: f64,
+    pub stands_out: bool,
+}
+
+/// Where the figures come from, for the line under each of them.
+#[derive(Debug, Serialize, Clone)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct BackblazeSource {
+    pub name: String,
+    pub url: String,
+    pub attribution: String,
+    pub terms: String,
+    pub first_day: String,
+    pub last_day: String,
+    /// The drive-failure-stats release.
+    pub tag: String,
 }
 
 /// A key's changes over time: `[time, number, normalized value]`, oldest first. The last point holds until

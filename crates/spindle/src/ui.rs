@@ -13,6 +13,7 @@ use crate::api::{
 };
 use crate::app::App;
 use crate::db::now;
+use crate::drive_stats;
 use crate::health::{self, Finding, Input, Level, Point, TestResult};
 use crate::metadata::{self, Kind};
 use crate::smart::TestKind;
@@ -729,6 +730,7 @@ async fn device(app: &Arc<App>, id: i64) -> Result<DeviceDetail, RpcError> {
         .into_iter()
         .filter(|p| p.device_id == Some(id))
         .collect();
+    let backblaze = backblaze(&built.summary, &built.history);
     Ok(DeviceDetail {
         firmware: report.as_ref().map_or_default(|r| r.firmware.clone()),
         short_minutes: report.as_ref().and_then(|r| r.self_test.short_minutes),
@@ -738,7 +740,42 @@ async fn device(app: &Arc<App>, id: i64) -> Result<DeviceDetail, RpcError> {
         tests: tests(app, id, 100).await?,
         acknowledgements: acknowledgements(app, id).await?,
         schedule,
+        backblaze,
     })
+}
+
+/// Backblaze's figures for a disk, from its latest values and the history of its power-on hours.
+fn backblaze(
+    device: &DeviceSummary,
+    history: &BTreeMap<String, Vec<Point>>,
+) -> Option<crate::api::Backblaze> {
+    let mut attributes = BTreeMap::new();
+    let mut hours = Vec::new();
+    for (key, points) in history {
+        let Some(id) = key
+            .strip_prefix("ata.")
+            .and_then(|id| id.parse::<u8>().ok())
+        else {
+            continue;
+        };
+        if let Some(latest) = points.last() {
+            attributes.insert(id, (latest.raw, latest.value));
+        }
+        if id == 9 || id == 240 {
+            hours.extend(points.iter().filter_map(|p| Some((p.ts, id, p.raw?))));
+        }
+    }
+    drive_stats::assess(
+        &drive_stats::DATA,
+        &drive_stats::Disk {
+            protocol: &device.protocol,
+            model: &device.model,
+            capacity: device.capacity,
+            rotation: device.rotation,
+            attributes,
+            hours,
+        },
+    )
 }
 
 /// `ata.5` before `ata.10`.
