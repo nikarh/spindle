@@ -1,0 +1,100 @@
+# Development tools and tasks. Rust itself comes from rust-toolchain.toml.
+[tools]
+node = "26.14.0"
+git-cliff = "2.14.2"
+cargo-deny = "0.22.2"
+
+[env]
+SPINDLE_DEV_DIR = "{{config_root}}/dev"
+
+[tasks."web:install"]
+description = "Install frontend dependencies"
+dir = "web"
+run = "npm ci --no-audit --no-fund"
+sources = ["package.json", "package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+
+[tasks.dev]
+description = "Run the agent on fixtures (dev/config.toml) and the Vite dev server at http://localhost:5173"
+depends = ["web:install"]
+run = "scripts/dev.sh"
+
+[tasks.fmt]
+description = "Format Rust and frontend code"
+depends = ["web:install"]
+run = ["cargo fmt --all", "npm --prefix web run format"]
+
+[tasks.lint]
+description = "rustfmt check, clippy, oxfmt check, oxlint and the TypeScript type check"
+depends = ["web:install"]
+run = [
+  "cargo fmt --all --check",
+  "cargo clippy --locked --all-targets",
+  "npm --prefix web run format:check",
+  "npm --prefix web run lint",
+  "npm --prefix web run typecheck",
+]
+
+[tasks.test]
+description = "Run the Rust tests (which also regenerate the frontend API types)"
+run = "cargo test --locked"
+
+[tasks.bindings]
+description = "Regenerate web/src/api/generated from the Rust API types"
+run = "cargo test --locked export_bindings"
+
+[tasks.deny]
+description = "Audit dependencies: advisories, licenses, duplicates, sources"
+run = "cargo deny check"
+
+[tasks.ci]
+description = "What CI's check job runs: lint, tests, and that generated files are up to date"
+depends = ["lint", "test"]
+run = "git diff --exit-code -- web/src/api/generated .sqlx"
+
+[tasks.check]
+description = "Everything CI checks"
+depends = ["ci", "deny"]
+
+[tasks."web:build"]
+description = "Build the frontend into web/dist (embedded by the next cargo build)"
+depends = ["web:install"]
+dir = "web"
+run = "npm run build"
+
+[tasks.build]
+description = "Release build with the frontend embedded"
+depends = ["web:build"]
+run = "cargo build --locked --release"
+
+[tasks.docker]
+description = "Build the container image (the UI proxy) as spindle:dev"
+run = "docker build -t spindle:dev ."
+
+[tasks.package]
+description = "Static release build and an Arch Linux package of the agent in out/"
+depends = ["web:build"]
+tools = { zig = "0.17.1", nfpm = "2.49.0", "github:rust-cross/cargo-zigbuild" = "0.24.1" }
+run = "scripts/package.sh"
+
+[tasks.metadata]
+description = "Regenerate src/metadata/scrutiny.json from Scrutiny's source: mise run metadata [git ref]"
+tools = { go = "1.27.4" }
+run = "scripts/scrutiny-metadata.sh"
+
+[tasks."db:prepare"]
+description = "Refresh .sqlx/ after changing a query or migration"
+tools = { "cargo:sqlx-cli" = { version = "0.9.1", default-features = "false", features = "sqlite" } }
+run = """
+set -euo pipefail
+mkdir -p dev
+rm -f dev/prepare.db
+export DATABASE_URL="sqlite://dev/prepare.db?mode=rwc" SQLX_OFFLINE=false
+sqlx migrate run --source migrations
+# Run the mise-installed cargo-sqlx directly: `cargo sqlx` may find another one in $CARGO_HOME/bin first.
+CARGO="$(command -v cargo)" cargo-sqlx sqlx prepare -- --all-targets
+"""
+
+[tasks.changelog]
+description = "Regenerate CHANGELOG.md from the commits"
+run = "git cliff --offline -o CHANGELOG.md"
