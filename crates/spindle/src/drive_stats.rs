@@ -683,4 +683,107 @@ mod tests {
         assert!(super::DATA.models.windows(2).all(|w| w[0].key < w[1].key));
         assert!(super::DATA.tag.starts_with("data-"));
     }
+
+    /// A disk of the fixtures (`tests/fixtures/smartctl`), as the server reads it, with power-on hours read a year
+    /// before too.
+    fn fixture(name: &str) -> (String, Disk<'static>) {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/smartctl")
+            .join(name);
+        let report = crate::smart::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let attributes: BTreeMap<u8, (Option<i64>, Option<i64>)> = report
+            .readings
+            .iter()
+            .filter_map(|r| Some((r.key.strip_prefix("ata.")?.parse().ok()?, (r.raw, r.value))))
+            .collect();
+        let hours = [9, 240]
+            .into_iter()
+            .filter_map(|id| Some((id, attributes.get(&id)?.0?)))
+            .flat_map(|(id, raw)| [(NOW - 365 * 86400, id, raw - 8766), (NOW, id, raw)])
+            .collect();
+        let disk = Disk {
+            protocol: report.protocol.leak(),
+            model: report.model.leak(),
+            capacity: report.capacity,
+            rotation: report.rotation,
+            attributes,
+            hours,
+        };
+        (name.to_owned(), disk)
+    }
+
+    /// A made-up disk of a model, with the same raw value `raw` (and normalized value `value`) in every attribute.
+    fn made_up(
+        model: &'static str,
+        capacity: i64,
+        rotation: i64,
+        raw: i64,
+        value: i64,
+    ) -> (String, Disk<'static>) {
+        let ids = [
+            1, 3, 4, 5, 7, 9, 10, 12, 22, 183, 184, 187, 188, 189, 190, 191, 192, 193, 194, 195,
+            196, 197, 198, 199, 200, 220, 222, 223, 224, 226, 240, 241, 242,
+        ];
+        let disk = Disk {
+            protocol: "ata",
+            model,
+            capacity,
+            rotation: Some(rotation),
+            attributes: ids
+                .into_iter()
+                .map(|id| (id, (Some(raw), Some(value))))
+                .collect(),
+            hours: vec![
+                (NOW - 365 * 86400, 9, 20_000),
+                (NOW, 9, 28_766),
+                (NOW, 240, 30_000),
+            ],
+        };
+        (format!("{model} {raw} {value}"), disk)
+    }
+
+    /// The figures the server answers for the fixtures' disks and made-up disks of a few models, as `snapshot.jsonl`
+    /// has them: the same numbers to the last bit, however the data is stored. The snapshot belongs to the release
+    /// it was taken from (its first line); `SPINDLE_SNAPSHOT=1` writes it anew, for another release.
+    #[test]
+    fn the_embedded_figures() {
+        let disks = [
+            fixture("hdd-toshiba.json"),
+            fixture("hdd.json"),
+            fixture("hdd-crc.json"),
+            fixture("hdd-errlog.json"),
+            fixture("ssd.json"),
+            made_up("ST12000NM0008-2H3101", 12_000_138_625_024, 7200, 0, 100),
+            made_up("ST12000NM0008-2H3101", 12_000_138_625_024, 7200, 300, 30),
+            made_up(
+                "WDC WUH721816ALE6L4",
+                16_000_900_661_248,
+                7200,
+                0x0005_0000_0007,
+                200,
+            ),
+            made_up("CT250MX500SSD1", 250_059_350_016, 0, 12, 90),
+        ];
+        let mut out = format!("{}\n", super::DATA.tag);
+        for (name, disk) in &disks {
+            let figures = assess(&super::DATA, disk);
+            out.push_str(&serde_json::to_string(&(name, figures)).unwrap());
+            out.push('\n');
+        }
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/drive_stats/snapshot.jsonl");
+        if std::env::var_os("SPINDLE_SNAPSHOT").is_some() {
+            std::fs::write(&path, &out).unwrap();
+            return;
+        }
+        let want = std::fs::read_to_string(&path).unwrap();
+        if want.lines().next() != Some(super::DATA.tag) {
+            // Taken from another release.
+            return;
+        }
+        for (got, want) in out.lines().zip(want.lines()) {
+            assert_eq!(got, want);
+        }
+        assert_eq!(out.lines().count(), want.lines().count());
+    }
 }
