@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Makes dev/: a configuration that points the agent at the fakes in scripts/fake, a sysfs with five disks and three
-# btrfs filesystems, and their mounts. Keeps dev/spindle.db (delete it to start over).
+# Makes dev/: the server's configuration, a sysfs with five disks and three btrfs filesystems and their mounts for the
+# agent (which runs the fakes in scripts/fake). Keeps dev/spindle.db (delete it to start over).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dev="$root/dev"
@@ -14,7 +14,13 @@ sdc hdd
 sdd hdd-toshiba
 sde hdd-errlog
 MAP
-for d in sda sdb sdc sdd sde; do mkdir -p "$dev/sysfs/block/$d"; done
+fixtures="$root/tests/fixtures/smartctl"
+while read -r d fixture; do
+  mkdir -p "$dev/sysfs/block/$d/queue"
+  jq -r '.user_capacity.bytes / 512 | floor' "$fixtures/$fixture.json" > "$dev/sysfs/block/$d/size"
+  jq -r '.logical_block_size // 512' "$fixtures/$fixture.json" > "$dev/sysfs/block/$d/queue/logical_block_size"
+  jq -r 'if .rotation_rate == 0 then 0 else 1 end' "$fixtures/$fixture.json" > "$dev/sysfs/block/$d/queue/rotational"
+done < "$dev/devices.map"
 mkdir -p "$dev/sysfs/block/sdb/sdb2"
 : > "$dev/mounts.map"
 fs() { # fsid label mountpoint used member...
@@ -41,30 +47,29 @@ fs 00000000-0000-4000-8000-000000000003 system / 95000000000 sdb2
   echo "42 1 0:42 / /srv/archive rw,noatime shared:1 - btrfs /dev/sdc rw,subvolid=5,subvol=/"
   echo "43 1 0:43 /@root / rw,noatime shared:1 - btrfs /dev/sdb2 rw,subvolid=256,subvol=/@root"
 } > "$dev/mountinfo"
+# The archive's disk sdc gets two hours from now, so its long pass goes in slices.
+hour=$((10#$(date +%H)))
 cat > "$dev/config.toml" <<CONF
 database = "$dev/spindle.db"
+agent = "$dev/agent.sock"
 
-[ui]
-socket = ""
+[http]
 listen = "127.0.0.1:7390"
 
 [smart]
 interval = "1m"
 
-[self_tests]
+[schedule]
+hours = "0-24"
+
+[tests]
 short = "1h"
 long = "1d"
-hours = "0-24"
 
 [scrub]
 every = "2d"
-hours = "0-24"
 
-[paths]
-smartctl = "$root/scripts/fake/smartctl"
-btrfs = "$root/scripts/fake/btrfs"
-sysfs = "$dev/sysfs"
-mountinfo = "$dev/mountinfo"
-btrfs_status = "$dev/btrfs-status"
+[disks.sdc]
+hours = "$hour-$(( (hour + 2) % 24 ))"
 CONF
 echo "dev/ is ready"

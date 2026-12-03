@@ -1,0 +1,78 @@
+# Spindle's host agent: what needs root (SMART commands, btrfs scrubs), and nothing else. It keeps no state but the
+# scrubs it runs. Disks and filesystems are only ever named as the agent found them: kernel names in /sys/block and
+# btrfs fsids in /sys/fs/btrfs; it takes no paths.
+interface io.spindle.Agent
+
+# A disk the kernel lists (virtual devices left out).
+type Disk (
+  name: string,
+  rotational: bool,
+  # Logical sectors, and their size in bytes.
+  sectors: int,
+  logical_block_size: int
+)
+
+# A device of a btrfs filesystem, with its error counters (devinfo/<devid>/error_stats).
+type Member (devid: int, name: string, disk: string, errors: [string]int)
+
+type Filesystem (
+  fsid: string,
+  label: string,
+  mountpoint: ?string,
+  members: []Member,
+  # Bytes a scrub reads: used, every copy counted.
+  used: int
+)
+
+# One device's part of a scrub, as btrfs-progs' status file has it.
+type DeviceScrub (
+  data_bytes_scrubbed: int,
+  tree_bytes_scrubbed: int,
+  read_errors: int,
+  csum_errors: int,
+  verify_errors: int,
+  super_errors: int,
+  uncorrectable_errors: int,
+  unverified_errors: int,
+  corrected_errors: int,
+  last_physical: int,
+  started: int,
+  duration: int,
+  canceled: bool,
+  finished: bool
+)
+
+# btrfs-progs' status file of a filesystem: by devid, and when it was last written (unix seconds).
+type ScrubFile (devices: [string]DeviceScrub, updated: int)
+
+# How a scrub the agent ran ended: its exit, and what it wrote to stderr.
+type Exit (success: bool, message: string)
+
+# running: a scrub the agent started runs now. exited: how the last one it ran ended.
+type ScrubState (running: bool, exited: ?Exit, file: ?ScrubFile)
+
+method Inventory() -> (disks: []Disk, filesystems: []Filesystem)
+
+# smartctl --json=c -x -n standby: a sleeping disk isn't woken. Its output, as is.
+method ReadSmart(disk: string) -> (output: string)
+
+# smartctl -t: short, long, or a selective test of sectors first..=last. Its output, as is.
+method StartTest(disk: string, kind: (short, long, selective), first: ?int, last: ?int) -> (output: string)
+
+# smartctl -X.
+method AbortTest(disk: string) -> (output: string)
+
+# btrfs scrub start (or resume) -B: one scrub at a time.
+method StartScrub(fsid: string, resume: bool) -> ()
+
+# btrfs scrub cancel. A canceled scrub can be resumed.
+method CancelScrub(fsid: string) -> ()
+
+method ScrubStatus(fsid: string) -> (state: ScrubState)
+
+error UnknownDisk (disk: string)
+error UnknownFilesystem (fsid: string)
+error NotMounted (fsid: string)
+error Busy (reason: string)
+error InvalidRange (first: int, last: int, sectors: int)
+error Failed (message: string)

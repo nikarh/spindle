@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\", started_at, sectors, next_lba FROM long_passes\n                   WHERE device_id = ? AND status = 'running' ORDER BY started_at DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "long_passes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "started_at",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "long_passes",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "name": "sectors",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "long_passes",
+            "name": "sectors"
+          }
+        }
+      },
+      {
+        "name": "next_lba",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "long_passes",
+            "name": "next_lba"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "bad979f60f36e9c68ed4c73d1ed2ced37dc32f4708b885e6f7a2494207e34f35"
+}

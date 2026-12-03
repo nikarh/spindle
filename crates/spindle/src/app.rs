@@ -1,0 +1,738 @@
+//! Spindle's state: it reads disks through the agent on an interval, keeps self-tests and long passes in step with
+//! what the disks say, and tells the UI when something changed. Scrubs are in [`crate::scrub`], the schedule in
+//! [`crate::schedule`].
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use sqlx::SqlitePool;
+use tokio::sync::{Notify, watch};
+
+use crate::agent::{Agent, Filesystem};
+use crate::config::Config;
+use crate::db::{self, now};
+use crate::health::Level;
+use crate::smart::{self, Report, State, TestKind};
+
+/// How often a disk running a self-test is read, for its progress.
+const TEST_POLL: Duration = Duration::from_mins(5);
+/// How long a task that failed to start waits before the schedule tries it again.
+const RETRY: i64 = 6 * 3600;
+
+#[derive(Debug, Clone, Default)]
+pub struct Disk {
+    pub id: Option<i64>,
+    /// `ok`, `standby` or `error`.
+    pub state: String,
+    pub error: Option<String>,
+    pub last_read: Option<i64>,
+    pub power_on_hours: Option<i64>,
+    pub testing: bool,
+    pub supports_tests: bool,
+    /// Selective self-tests (ranges of sectors) work: long passes go in slices.
+    pub selective: bool,
+    /// How long the disk says a long test takes.
+    pub long_minutes: Option<i64>,
+    /// Logical sectors.
+    pub sectors: i64,
+}
+
+/// A scrub Spindle runs (or follows) and what it was asked to do with it.
+#[derive(Debug, Clone)]
+pub struct Watched {
+    pub origin: String,
+    /// Asked to stop: `Some("schedule")`/`Some("user")` to pause, `Some("cancel")` for good.
+    pub stop: Option<&'static str>,
+}
+
+#[derive(Debug, Default)]
+pub struct Runtime {
+    /// By kernel name.
+    pub disks: BTreeMap<String, Disk>,
+    /// Filesystems found, by their row id.
+    pub filesystems: BTreeMap<i64, Filesystem>,
+    /// Scrubs Spindle runs now, by filesystem id.
+    pub scrubs: HashMap<i64, Watched>,
+    /// Disks whose scheduled test was stopped at the end of its hours, until the test is over.
+    pub stopping: HashSet<i64>,
+    /// When a scheduled task last failed to start: (task, id) → time.
+    pub failed: HashMap<(String, i64), i64>,
+}
+
+pub struct App {
+    pub config: Config,
+    pub pool: SqlitePool,
+    pub agent: Agent,
+    pub host: String,
+    pub runtime: Mutex<Runtime>,
+    changed: watch::Sender<u64>,
+    wake: Notify,
+}
+
+/// A self-test's kind, for events: `Long self-test`, `Long test slice`.
+fn test_name(kind: &str) -> String {
+    match kind {
+        "short" => "Short self-test".to_owned(),
+        "long" => "Long self-test".to_owned(),
+        "selective" => "Long test slice".to_owned(),
+        _ => "Self-test".to_owned(),
+    }
+}
+
+fn hostname() -> String {
+    std::env::var("SPINDLE_HOST")
+        .ok()
+        .filter(|h| !h.trim().is_empty())
+        .or_else(|| std::fs::read_to_string("/proc/sys/kernel/hostname").ok())
+        .map_or_default(|h| h.trim().to_owned())
+}
+
+impl App {
+    pub fn new(config: Config, pool: SqlitePool) -> Arc<Self> {
+        Arc::new(Self {
+            agent: Agent::new(config.agent.clone()),
+            config,
+            pool,
+            host: hostname(),
+            runtime: Mutex::default(),
+            changed: watch::Sender::new(0),
+            wake: Notify::new(),
+        })
+    }
+
+    pub fn changed(&self) -> watch::Receiver<u64> {
+        self.changed.subscribe()
+    }
+
+    pub fn notify(&self) {
+        self.changed.send_modify(|v| *v = v.wrapping_add(1));
+    }
+
+    pub fn runtime(&self) -> std::sync::MutexGuard<'_, Runtime> {
+        self.runtime
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Reads the disks soon, rather than at the next interval.
+    pub fn wake(&self) {
+        self.wake.notify_one();
+    }
+
+    /// Runs until the process ends: readings, the schedule, and the scrubs left from before.
+    pub async fn run(self: &Arc<Self>) {
+        self.recover_scrubs().await;
+        let poll = Arc::clone(self);
+        tokio::spawn(async move { poll.poll_loop().await });
+        let schedule = Arc::clone(self);
+        tokio::spawn(async move { schedule.schedule_loop().await });
+    }
+
+    async fn poll_loop(self: Arc<Self>) {
+        loop {
+            self.poll().await;
+            let testing = self.runtime().disks.values().any(|d| d.testing);
+            let wait = if testing {
+                TEST_POLL.min(self.config.smart.interval)
+            } else {
+                self.config.smart.interval
+            };
+            tokio::select! {
+                () = tokio::time::sleep(wait) => {}
+                () = self.wake.notified() => {}
+            }
+        }
+    }
+
+    /// Reads every disk, then the filesystems.
+    pub async fn poll(self: &Arc<Self>) {
+        let inventory = match self.agent.inventory().await {
+            Ok(inventory) => inventory,
+            Err(e) => {
+                tracing::warn!(error = %e, "Listing the disks failed");
+                self.notify();
+                return;
+            }
+        };
+        let listed: BTreeMap<String, i64> = inventory
+            .disks
+            .iter()
+            .filter(|d| !self.config.smart.exclude.contains(&d.name))
+            .map(|d| (d.name.clone(), d.sectors))
+            .collect();
+        self.runtime()
+            .disks
+            .retain(|name, _| listed.contains_key(name));
+        for (name, sectors) in &listed {
+            self.read_disk(name, *sectors).await;
+        }
+        self.read_filesystems(inventory.filesystems).await;
+        self.notify();
+    }
+
+    async fn read_disk(&self, name: &str, sectors: i64) {
+        let ts = now();
+        let result = self
+            .agent
+            .read_smart(name)
+            .await
+            .map_err(String::from)
+            .and_then(|output| smart::parse(&output));
+        let known = self.runtime().disks.get(name).and_then(|d| d.id);
+        let report = match result {
+            Ok(report) if report.state == State::Ok && !report.ident.is_empty() => report,
+            Ok(report) => {
+                // Asleep, or unreadable: note it against the disk this name had.
+                let (state, error) = match report.state {
+                    State::Standby => ("standby", None),
+                    State::Error(e) => ("error", Some(e)),
+                    State::Ok => (
+                        "error",
+                        Some("the disk reports no identity (WWN or serial)".to_owned()),
+                    ),
+                };
+                // Not a disk smartctl can read at all, and never was: not one to show.
+                if known.is_none() && state == "error" {
+                    tracing::debug!(name, error = ?error, "Not a disk smartctl reads");
+                    return;
+                }
+                self.observe(name, known, ts, state, error).await;
+                return;
+            }
+            Err(e) => {
+                tracing::warn!(name, error = %e, "Reading a disk failed");
+                if known.is_some() {
+                    self.observe(name, known, ts, "error", Some(e)).await;
+                }
+                return;
+            }
+        };
+        if let Err(e) = self.store_report(name, sectors, ts, &report).await {
+            tracing::error!(name, error = %e, "Storing a disk's readings failed");
+        }
+    }
+
+    async fn observe(
+        &self,
+        name: &str,
+        id: Option<i64>,
+        ts: i64,
+        state: &str,
+        error: Option<String>,
+    ) {
+        if let Some(id) = id {
+            let _ = sqlx::query!(
+                "INSERT OR REPLACE INTO observations (device_id, ts, state) VALUES (?, ?, ?)",
+                id,
+                ts,
+                state
+            )
+            .execute(&self.pool)
+            .await;
+        }
+        let mut runtime = self.runtime();
+        let disk = runtime.disks.entry(name.to_owned()).or_default();
+        disk.id = id;
+        state.clone_into(&mut disk.state);
+        disk.error = error;
+        disk.last_read = Some(ts);
+    }
+
+    async fn store_report(
+        &self,
+        name: &str,
+        sectors: i64,
+        ts: i64,
+        report: &Report,
+    ) -> Result<(), sqlx::Error> {
+        let existing = sqlx::query_scalar!("SELECT id FROM devices WHERE ident = ?", report.ident)
+            .fetch_optional(&self.pool)
+            .await?;
+        let id = if let Some(id) = existing {
+            sqlx::query!(
+                "UPDATE devices SET protocol = ?, model = ?, family = ?, serial = ?, firmware = ?, capacity = ?,
+                        rotation = ?, name = ?, last_seen = ?, last_report = ?
+                 WHERE id = ?",
+                report.protocol,
+                report.model,
+                report.family,
+                report.serial,
+                report.firmware,
+                report.capacity,
+                report.rotation,
+                name,
+                ts,
+                report.json,
+                id
+            )
+            .execute(&self.pool)
+            .await?;
+            id
+        } else {
+            let id = sqlx::query_scalar!(
+                r#"INSERT INTO devices (ident, protocol, model, family, serial, firmware, capacity, rotation, name,
+                                        first_seen, last_seen, last_report)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id AS "id!""#,
+                report.ident,
+                report.protocol,
+                report.model,
+                report.family,
+                report.serial,
+                report.firmware,
+                report.capacity,
+                report.rotation,
+                name,
+                ts,
+                ts,
+                report.json
+            )
+            .fetch_one(&self.pool)
+            .await?;
+            let message = format!("{} ({}) appeared as {name}", report.model, report.serial);
+            db::event(
+                &self.pool,
+                ts,
+                Some(id),
+                None,
+                "device",
+                Level::Ok,
+                &message,
+            )
+            .await?;
+            tracing::info!(name, model = %report.model, serial = %report.serial, "A new disk");
+            id
+        };
+        let mut latest = db::latest(&self.pool, id).await?;
+        let events = db::record(&self.pool, id, ts, &report.readings, &mut latest).await?;
+        if events > 0 {
+            tracing::info!(name, events, "Values changed");
+        }
+        sqlx::query!(
+            "INSERT OR REPLACE INTO observations (device_id, ts, state) VALUES (?, ?, 'ok')",
+            id,
+            ts
+        )
+        .execute(&self.pool)
+        .await?;
+        let power_on_hours = report
+            .readings
+            .iter()
+            .find(|r| r.key == "power_on_hours")
+            .and_then(|r| r.raw);
+        let testing = self.sync_tests(id, report, ts, power_on_hours).await?;
+        let mut runtime = self.runtime();
+        let disk = runtime.disks.entry(name.to_owned()).or_default();
+        disk.id = Some(id);
+        "ok".clone_into(&mut disk.state);
+        disk.error = None;
+        disk.last_read = Some(ts);
+        disk.power_on_hours = power_on_hours;
+        disk.testing = testing;
+        disk.supports_tests = report.self_test.supported;
+        disk.selective = report.self_test.selective;
+        disk.long_minutes = report.self_test.long_minutes;
+        disk.sectors = sectors;
+        if !testing {
+            runtime.stopping.remove(&id);
+        }
+        Ok(())
+    }
+
+    /// Brings the self-tests table in line with what the disk says: progress of the running test, results of
+    /// finished ones, and tests in its log that something else ran. Returns whether a test runs.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one pass over the data, step by step"
+    )]
+    async fn sync_tests(
+        &self,
+        id: i64,
+        report: &Report,
+        ts: i64,
+        poh: Option<i64>,
+    ) -> Result<bool, sqlx::Error> {
+        let st = &report.self_test;
+        let running = sqlx::query!(
+            r#"SELECT id AS "id!", kind, lifetime_hours, pass_id, last_lba FROM self_tests
+               WHERE device_id = ? AND status = 'running'"#,
+            id
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        if let Some(remaining) = st.remaining {
+            if running.is_empty() {
+                // Something else started it.
+                sqlx::query!(
+                    "INSERT INTO self_tests (device_id, kind, origin, started_at, status, remaining, lifetime_hours)
+                     VALUES (?, 'unknown', 'drive', ?, 'running', ?, ?)",
+                    id,
+                    ts,
+                    remaining,
+                    poh
+                )
+                .execute(&self.pool)
+                .await?;
+            }
+            for test in &running {
+                sqlx::query!(
+                    "UPDATE self_tests SET remaining = ? WHERE id = ?",
+                    remaining,
+                    test.id
+                )
+                .execute(&self.pool)
+                .await?;
+            }
+        } else {
+            for test in &running {
+                let since = test.lifetime_hours.unwrap_or_default();
+                let entry = st.log.iter().find(|e| {
+                    !e.running
+                        && e.lifetime_hours >= since
+                        && (test.kind == "unknown"
+                            || e.kind.map(TestKind::as_str) == Some(test.kind.as_str()))
+                });
+                let (status, message, hours, lba) = match entry {
+                    Some(e) if e.passed => {
+                        ("passed", e.status.clone(), Some(e.lifetime_hours), None)
+                    }
+                    Some(e) if e.aborted => {
+                        ("aborted", e.status.clone(), Some(e.lifetime_hours), None)
+                    }
+                    Some(e) => (
+                        "failed",
+                        e.status.clone(),
+                        Some(e.lifetime_hours),
+                        e.failing_lba,
+                    ),
+                    None => (
+                        "unknown",
+                        "The disk's log has no entry for it.".to_owned(),
+                        test.lifetime_hours,
+                        None,
+                    ),
+                };
+                let kind = entry
+                    .and_then(|e| e.kind)
+                    .map_or_else(|| test.kind.clone(), |k| k.as_str().to_owned());
+                sqlx::query!(
+                    "UPDATE self_tests SET status = ?, message = ?, finished_at = ?, remaining = NULL,
+                            lifetime_hours = ?, failing_lba = ?, kind = ?
+                     WHERE id = ?",
+                    status,
+                    message,
+                    ts,
+                    hours,
+                    lba,
+                    kind,
+                    test.id
+                )
+                .execute(&self.pool)
+                .await?;
+                let stopped = status == "aborted" && self.runtime().stopping.contains(&id);
+                let level = match status {
+                    "failed" => Level::Failing,
+                    "passed" => Level::Ok,
+                    _ if stopped => Level::Ok,
+                    _ => Level::Notice,
+                };
+                let text = if stopped {
+                    format!("{} stopped at the end of its hours", test_name(&kind))
+                } else {
+                    format!("{} {status}: {message}", test_name(&kind))
+                };
+                db::event(&self.pool, ts, Some(id), None, "test", level, &text).await?;
+                if let Some(pass) = test.pass_id {
+                    self.advance_pass(id, pass, status, test.last_lba, ts)
+                        .await?;
+                }
+            }
+        }
+
+        // Entries of the disk's log nothing here started (or from before spindle): times reckoned from power-on
+        // hours.
+        let known: Vec<(String, Option<i64>)> =
+            sqlx::query!("SELECT kind, lifetime_hours FROM self_tests WHERE device_id = ? AND status != 'running'", id)
+                .fetch_all(&self.pool)
+                .await?
+                .into_iter()
+                .map(|r| (r.kind, r.lifetime_hours))
+                .collect();
+        for entry in &st.log {
+            let Some(kind) = entry.kind else { continue };
+            if entry.running
+                || known
+                    .iter()
+                    .any(|(k, h)| k == kind.as_str() && *h == Some(entry.lifetime_hours))
+            {
+                continue;
+            }
+            let Some(poh) = poh else { continue };
+            // Power-on hours of 16 bits wrap; an entry "from the future" is from before a wrap.
+            let ago = (poh - entry.lifetime_hours).rem_euclid(65536);
+            let at = ts - ago * 3600;
+            let status = if entry.passed {
+                "passed"
+            } else if entry.aborted {
+                "aborted"
+            } else {
+                "failed"
+            };
+            let kind = kind.as_str();
+            sqlx::query!(
+                "INSERT INTO self_tests (device_id, kind, origin, started_at, finished_at, status, message,
+                                         lifetime_hours, failing_lba)
+                 VALUES (?, ?, 'drive', ?, ?, ?, ?, ?, ?)",
+                id,
+                kind,
+                at,
+                at,
+                status,
+                entry.status,
+                entry.lifetime_hours,
+                entry.failing_lba
+            )
+            .execute(&self.pool)
+            .await?;
+        }
+        Ok(st.remaining.is_some())
+    }
+
+    /// Notes how far a long pass got when one of its slices is over.
+    async fn advance_pass(
+        &self,
+        device_id: i64,
+        pass: i64,
+        status: &str,
+        last_lba: Option<i64>,
+        ts: i64,
+    ) -> Result<(), sqlx::Error> {
+        match status {
+            "passed" => {
+                let next = last_lba.unwrap_or_default() + 1;
+                let row = sqlx::query!(
+                    "UPDATE long_passes SET next_lba = MAX(next_lba, ?) WHERE id = ? RETURNING sectors, next_lba",
+                    next,
+                    pass
+                )
+                .fetch_optional(&self.pool)
+                .await?;
+                if let Some(row) = row
+                    && row.next_lba >= row.sectors
+                {
+                    sqlx::query!(
+                        "UPDATE long_passes SET status = 'passed', finished_at = ? WHERE id = ?",
+                        ts,
+                        pass
+                    )
+                    .execute(&self.pool)
+                    .await?;
+                    db::event(
+                        &self.pool,
+                        ts,
+                        Some(device_id),
+                        None,
+                        "test",
+                        Level::Ok,
+                        "Long pass passed: every sector was read without error",
+                    )
+                    .await?;
+                }
+            }
+            "failed" => {
+                sqlx::query!(
+                    "UPDATE long_passes SET status = 'failed', finished_at = ? WHERE id = ?",
+                    ts,
+                    pass
+                )
+                .execute(&self.pool)
+                .await?;
+            }
+            // Stopped before its end: the next slice reads it again.
+            _ => {}
+        }
+        Ok(())
+    }
+
+    async fn read_filesystems(self: &Arc<Self>, found: Vec<Filesystem>) {
+        let ts = now();
+        let names: HashMap<String, i64> = self
+            .runtime()
+            .disks
+            .iter()
+            .filter_map(|(name, d)| Some((name.clone(), d.id?)))
+            .collect();
+        let mut present = BTreeMap::new();
+        for fs in found {
+            match self.store_filesystem(&fs, &names, ts).await {
+                Ok(id) => {
+                    present.insert(id, fs);
+                }
+                Err(e) => {
+                    tracing::error!(fsid = %fs.fsid, error = %e, "Storing a filesystem failed");
+                }
+            }
+        }
+        self.runtime().filesystems = present.clone();
+        for (id, fs) in &present {
+            self.check_external_scrub(*id, fs).await;
+        }
+    }
+
+    async fn store_filesystem(
+        &self,
+        fs: &Filesystem,
+        names: &HashMap<String, i64>,
+        ts: i64,
+    ) -> Result<i64, sqlx::Error> {
+        let members: Vec<serde_json::Value> = fs
+            .members
+            .iter()
+            .map(|m| {
+                serde_json::json!({"devid": m.devid, "name": m.name, "device_id": names.get(&m.disk)})
+            })
+            .collect();
+        let members = serde_json::Value::Array(members).to_string();
+        let mountpoint = fs.mountpoint.clone().unwrap_or_default();
+        let id = sqlx::query_scalar!(
+            r#"INSERT INTO filesystems (fsid, label, mountpoint, members, first_seen, last_seen)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT (fsid) DO UPDATE SET label = excluded.label, mountpoint = excluded.mountpoint,
+                                                members = excluded.members, last_seen = excluded.last_seen
+               RETURNING id AS "id!""#,
+            fs.fsid,
+            fs.label,
+            mountpoint,
+            members,
+            ts,
+            ts
+        )
+        .fetch_one(&self.pool)
+        .await?;
+
+        // The devices' btrfs error counters are values of the disks they are on.
+        for member in &fs.members {
+            let Some(device_id) = names.get(&member.disk).copied() else {
+                continue;
+            };
+            let readings: Vec<smart::Reading> = member
+                .errors
+                .iter()
+                .map(|(name, raw)| smart::Reading {
+                    key: format!("btrfs.{name}"),
+                    name: None,
+                    raw: Some(*raw),
+                    value: None,
+                    worst: None,
+                    thresh: None,
+                    raw_string: None,
+                    when_failed: None,
+                })
+                .collect();
+            let mut latest = db::latest(&self.pool, device_id).await?;
+            db::record(&self.pool, device_id, ts, &readings, &mut latest).await?;
+        }
+        Ok(id)
+    }
+
+    /// Starts a self-test now: `range` for a selective one, `pass` the long pass it is a slice of.
+    pub async fn start_test(
+        self: &Arc<Self>,
+        device_id: i64,
+        kind: TestKind,
+        origin: &str,
+        range: Option<(i64, i64)>,
+        pass: Option<i64>,
+    ) -> Result<(), String> {
+        let (name, poh) = {
+            let runtime = self.runtime();
+            let (name, disk) = runtime
+                .disks
+                .iter()
+                .find(|(_, d)| d.id == Some(device_id))
+                .ok_or("the disk isn't present")?;
+            if disk.testing {
+                return Err("a self-test is running on this disk".to_owned());
+            }
+            (name.clone(), disk.power_on_hours)
+        };
+        let wire = match kind {
+            TestKind::Short => crate::agent::TestKind::Short,
+            TestKind::Long => crate::agent::TestKind::Long,
+            TestKind::Selective => crate::agent::TestKind::Selective,
+        };
+        let answer = self.agent.start_test(&name, wire, range).await?;
+        smart::check(&answer)?;
+        let ts = now();
+        let kind = kind.as_str();
+        let (first, last) = (range.map(|r| r.0), range.map(|r| r.1));
+        sqlx::query!(
+            "INSERT INTO self_tests (device_id, kind, origin, started_at, status, remaining, lifetime_hours,
+                                     first_lba, last_lba, pass_id)
+             VALUES (?, ?, ?, ?, 'running', 100, ?, ?, ?, ?)",
+            device_id,
+            kind,
+            origin,
+            ts,
+            poh,
+            first,
+            last,
+            pass
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+        let message = match range {
+            Some((first, last)) => {
+                format!(
+                    "{} of sectors {first}-{last} started ({origin})",
+                    test_name(kind)
+                )
+            }
+            None => format!("{} started ({origin})", test_name(kind)),
+        };
+        let _ = db::event(
+            &self.pool,
+            ts,
+            Some(device_id),
+            None,
+            "test",
+            Level::Ok,
+            &message,
+        )
+        .await;
+        if let Some(disk) = self
+            .runtime()
+            .disks
+            .values_mut()
+            .find(|d| d.id == Some(device_id))
+        {
+            disk.testing = true;
+        }
+        tracing::info!(device_id, kind, origin, ?range, "Self-test started");
+        self.notify();
+        Ok(())
+    }
+
+    pub async fn abort_test(self: &Arc<Self>, device_id: i64) -> Result<(), String> {
+        let name = self
+            .runtime()
+            .disks
+            .iter()
+            .find(|(_, d)| d.id == Some(device_id))
+            .map(|(name, _)| name.clone())
+            .ok_or("the disk isn't present")?;
+        let answer = self.agent.abort_test(&name).await?;
+        smart::check(&answer)?;
+        // The next reading records the abort from the disk's log.
+        self.wake();
+        Ok(())
+    }
+
+    pub fn recently_failed(&self, task: &str, id: i64, ts: i64) -> bool {
+        self.runtime()
+            .failed
+            .get(&(task.to_owned(), id))
+            .is_some_and(|at| ts - at < RETRY)
+    }
+}

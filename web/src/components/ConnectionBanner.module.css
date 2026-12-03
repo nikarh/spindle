@@ -14,6 +14,11 @@
   animation: appear 180ms ease-out 700ms both;
 }
 
+/* A condition that may last: it scrolls with the page rather than staying over it. */
+.banner[data-static] {
+  position: static;
+}
+
 @keyframes appear {
   from {
     opacity: 0;
@@ -55,6 +60,7 @@
 
 .hint {
   max-width: 80ch;
+  overflow-wrap: anywhere;
   font-size: 13px;
   line-height: 1.5;
   color: var(--ink-dim);

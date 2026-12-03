@@ -2,18 +2,18 @@ import { Button } from '@mantine/core'
 import { IconPlugConnectedX } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 
-import type { ProxyProblemKind } from '../api/generated/api'
+import type { AgentProblemKind, AgentStatus } from '../api/generated/api'
 import { rpc, type Connection } from '../api/rpc'
 import { relative } from '../lib/format'
 import { useNow } from '../lib/useNow'
 import classes from './ConnectionBanner.module.css'
 
-const PROXY_TITLES: Record<ProxyProblemKind, string> = {
+const AGENT_TITLES: Record<AgentProblemKind, string> = {
   notFound: "The agent's socket isn't there",
-  permissionDenied: "The UI isn't allowed to use the agent's socket",
+  permissionDenied: "Spindle isn't allowed to use the agent's socket",
   refused: "The agent isn't accepting connections",
   noAnswer: "The agent doesn't answer",
-  other: "The agent's socket can't be used",
+  other: "The agent can't be used",
 }
 
 interface Description {
@@ -30,32 +30,26 @@ function describe({ problem, failures, lostAt }: Connection): Description {
   switch (problem?.kind) {
     case undefined:
       return {
-        title: lost ? 'The connection to the agent was lost' : "Can't connect to the agent",
+        title: lost ? 'The connection to Spindle was lost' : "Can't connect to Spindle",
         hint: 'Finding out why…',
       }
-    case 'proxy':
-      return {
-        title: PROXY_TITLES[problem.problem.kind],
-        hint: problem.problem.hint,
-        detail: `${problem.socket}: ${problem.problem.error}`,
-      }
     case 'answers':
-      // Right after a restart the agent answers before the next attempt, which then connects.
-      if (failures < 2) return { title: 'Reconnecting to the agent' }
+      // Right after a restart Spindle answers before the next attempt, which then connects.
+      if (failures < 2) return { title: 'Reconnecting to Spindle' }
       return {
-        title: 'The agent answers, but refuses the live connection',
+        title: 'Spindle answers, but refuses the live connection',
         hint: (
           <>
-            Plain requests reach it, the WebSocket fails. The agent&apos;s log says why: it accepts
-            the UI only from pages of the host it&apos;s asked for (the request&apos;s{' '}
-            <code>Origin</code> has to match its <code>Host</code>).
+            Plain requests reach it, the WebSocket fails. Its log says why: it accepts the UI only
+            from pages of the host it&apos;s asked for (the request&apos;s <code>Origin</code> has
+            to match its <code>Host</code>).
           </>
         ),
       }
     case 'gateway':
       return {
         title: `The server answered ${String(problem.status)}`,
-        hint: "What's in front of Spindle (a reverse proxy) can't reach it. Is the UI's container, or the agent, running?",
+        hint: "What's in front of Spindle (a reverse proxy) can't reach it. Is Spindle's container running?",
       }
     case 'signin':
       return {
@@ -72,7 +66,7 @@ function describe({ problem, failures, lostAt }: Connection): Description {
     case 'server':
       return {
         title: "The server can't be reached",
-        hint: `Nothing answers at ${window.location.host}. Is Spindle running (the agent, or the UI's container)? Is the network up?`,
+        hint: `Nothing answers at ${window.location.host}. Is Spindle's container running? Is the network up?`,
         reload: true,
       }
   }
@@ -82,7 +76,32 @@ function clock(ms: number): string {
   return new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
 }
 
-/** While the UI isn't connected to the agent: why, as far as is known, and that it keeps trying. */
+/** While Spindle can't reach the host agent: nothing is read, tested or scrubbed, and why. */
+export function AgentBanner({ agent }: { agent: AgentStatus }) {
+  const now = useNow(30_000)
+  if (agent.problem === null) return null
+  return (
+    <section className={classes.banner} role="alert" aria-live="polite" data-static>
+      <div className={classes.icon}>
+        <IconPlugConnectedX size={20} stroke={1.8} />
+      </div>
+      <div className={classes.body}>
+        <div className={classes.eyebrow}>
+          Agent unreachable{agent.since === null ? '' : ` ${relative(agent.since, now)}`}
+        </div>
+        <div className={classes.title}>{AGENT_TITLES[agent.problem.kind]}</div>
+        <div className={classes.hint}>
+          {agent.problem.hint} Until it is back, no disk is read, tested or scrubbed.
+        </div>
+        <div className={classes.detail}>
+          {agent.socket}: {agent.problem.error}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/** While the UI isn't connected to Spindle: why, as far as is known, and that it keeps trying. */
 export function ConnectionBanner({ connection }: { connection: Connection }) {
   const now = useNow(1_000)
   const { title, hint, detail, reload } = describe(connection)

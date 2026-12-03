@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.device_id, d.ident, d.serial, d.name FROM self_tests t JOIN devices d ON d.id = t.device_id\n               WHERE t.status = 'running' AND t.origin = 'schedule' AND t.kind = 'selective'",
+  "describe": {
+    "columns": [
+      {
+        "name": "device_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "self_tests",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "name": "ident",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "devices",
+            "name": "ident"
+          }
+        }
+      },
+      {
+        "name": "serial",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "devices",
+            "name": "serial"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "devices",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "be7857341df4e343fab664b00ec0bf5d6d6a90e314e6d7768559f215449769f9"
+}

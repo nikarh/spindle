@@ -1,0 +1,20 @@
+[package]
+name = "spindle-agent"
+description = "Spindle's host agent: runs smartctl and btrfs scrubs for the Spindle server, and nothing else"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+libc = "0.2.191"
+serde = "1.0.229"
+serde_json = "1.0.154"
+spindle-varlink = { path = "../spindle-varlink", version = "0.1.0" }

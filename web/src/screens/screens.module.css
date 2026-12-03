@@ -277,3 +277,9 @@ a.card:hover {
 .prose p {
   margin: 0 0 6px;
 }
+
+.dim {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink-faint);
+}

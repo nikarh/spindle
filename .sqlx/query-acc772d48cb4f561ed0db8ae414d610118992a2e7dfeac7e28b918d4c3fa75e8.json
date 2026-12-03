@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE long_passes SET next_lba = MAX(next_lba, ?) WHERE id = ? RETURNING sectors, next_lba",
+  "describe": {
+    "columns": [
+      {
+        "name": "sectors",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "long_passes",
+            "name": "sectors"
+          }
+        }
+      },
+      {
+        "name": "next_lba",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "long_passes",
+            "name": "next_lba"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "acc772d48cb4f561ed0db8ae414d610118992a2e7dfeac7e28b918d4c3fa75e8"
+}

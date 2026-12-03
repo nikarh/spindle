@@ -794,6 +794,7 @@ checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
 dependencies = [
  "jiff-core",
  "jiff-static",
+ "jiff-tzdb",
  "jiff-tzdb-platform",
  "log",
  "portable-atomic",
@@ -1397,6 +1398,7 @@ dependencies = [
  "pico-args",
  "serde",
  "serde_json",
+ "spindle-varlink",
  "sqlx",
  "thiserror",
  "tokio",
@@ -1404,6 +1406,24 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ts-rs",
+]
+
+[[package]]
+name = "spindle-agent"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+ "spindle-varlink",
+]
+
+[[package]]
+name = "spindle-varlink"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

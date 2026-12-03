@@ -4,7 +4,7 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 
-/** Writes a brotli (`.br`) and a gzip (`.gz`) copy next to each text file of the build, for the agent and the UI
+/** Writes a brotli (`.br`) and a gzip (`.gz`) copy next to each text file of the build, for the server
  * proxy to send instead of the file to browsers that accept them. Only where it saves something worth a request. */
 function precompress(): Plugin {
   const text = /\.(html|js|mjs|css|svg|json|webmanifest|txt)$/u
@@ -38,8 +38,8 @@ function precompress(): Plugin {
   }
 }
 
-// In development the agent serves its UI on TCP (dev/config.toml: ui.listen).
-const agent = process.env.SPINDLE_UI ?? 'http://127.0.0.1:7390'
+// In development the server listens on 127.0.0.1:7390 (dev/config.toml: http.listen).
+const backend = process.env.SPINDLE_UI ?? 'http://127.0.0.1:7390'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -57,7 +57,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 2500,
   },
   server: {
-    // The agent checks that a WebSocket's Origin matches its Host, so the Host isn't rewritten.
-    proxy: { '/api': { target: agent, ws: true } },
+    // Spindle checks that a WebSocket's Origin matches its Host, so the Host isn't rewritten.
+    proxy: { '/api': { target: backend, ws: true } },
   },
 })

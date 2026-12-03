@@ -1,0 +1,206 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\", origin, started_at, finished_at, status, paused_by, bytes_total, bytes_done, read_errors,\n                  csum_errors, verify_errors, super_errors, uncorrectable_errors, corrected_errors, per_device, message\n           FROM scrubs WHERE filesystem_id = ? ORDER BY started_at DESC, id DESC LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "origin",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "origin"
+          }
+        }
+      },
+      {
+        "name": "started_at",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "name": "finished_at",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "finished_at"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "paused_by",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "paused_by"
+          }
+        }
+      },
+      {
+        "name": "bytes_total",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "bytes_total"
+          }
+        }
+      },
+      {
+        "name": "bytes_done",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "bytes_done"
+          }
+        }
+      },
+      {
+        "name": "read_errors",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "read_errors"
+          }
+        }
+      },
+      {
+        "name": "csum_errors",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "csum_errors"
+          }
+        }
+      },
+      {
+        "name": "verify_errors",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "verify_errors"
+          }
+        }
+      },
+      {
+        "name": "super_errors",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "super_errors"
+          }
+        }
+      },
+      {
+        "name": "uncorrectable_errors",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "uncorrectable_errors"
+          }
+        }
+      },
+      {
+        "name": "corrected_errors",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "corrected_errors"
+          }
+        }
+      },
+      {
+        "name": "per_device",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "per_device"
+          }
+        }
+      },
+      {
+        "name": "message",
+        "ordinal": 15,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "message"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "5edd3e5bcac2938623f3cf58cc6d98bd3e8b1c25c1d41ef01981438e614237f1"
+}

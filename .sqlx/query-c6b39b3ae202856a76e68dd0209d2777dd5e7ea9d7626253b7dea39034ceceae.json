@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.id AS \"id!\", s.filesystem_id, s.origin, f.fsid FROM scrubs s\n               JOIN filesystems f ON f.id = s.filesystem_id\n               WHERE s.status = 'running' AND s.origin != 'external'",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "filesystem_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "filesystem_id"
+          }
+        }
+      },
+      {
+        "name": "origin",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "origin"
+          }
+        }
+      },
+      {
+        "name": "fsid",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "filesystems",
+            "name": "fsid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c6b39b3ae202856a76e68dd0209d2777dd5e7ea9d7626253b7dea39034ceceae"
+}

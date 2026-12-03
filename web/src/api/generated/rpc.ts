@@ -5,7 +5,7 @@ export type AcknowledgeParams = { id: number, note: string, };
 /**
  * Every method the server implements, with its parameters.
  */
-export type Call = { "method": "overview.get" } | { "method": "overview.subscribe" } | { "method": "device.get", "params": IdParams } | { "method": "device.history", "params": HistoryParams } | { "method": "device.acknowledge", "params": AcknowledgeParams } | { "method": "device.test", "params": TestParams } | { "method": "device.testAbort", "params": IdParams } | { "method": "device.forget", "params": IdParams } | { "method": "filesystem.get", "params": IdParams } | { "method": "scrub.start", "params": IdParams } | { "method": "scrub.cancel", "params": IdParams } | { "method": "events.list", "params": EventsParams } | { "method": "unsubscribe", "params": UnsubscribeParams };
+export type Call = { "method": "overview.get" } | { "method": "overview.subscribe" } | { "method": "device.get", "params": IdParams } | { "method": "device.history", "params": HistoryParams } | { "method": "device.acknowledge", "params": AcknowledgeParams } | { "method": "device.test", "params": TestParams } | { "method": "device.testAbort", "params": IdParams } | { "method": "device.forget", "params": IdParams } | { "method": "filesystem.get", "params": IdParams } | { "method": "scrub.start", "params": IdParams } | { "method": "scrub.pause", "params": IdParams } | { "method": "scrub.resume", "params": IdParams } | { "method": "scrub.cancel", "params": IdParams } | { "method": "events.list", "params": EventsParams } | { "method": "unsubscribe", "params": UnsubscribeParams };
 
 export type ErrorCode = "badRequest" | "notFound" | "conflict" | "internal";
 
@@ -26,7 +26,7 @@ export type IdParams = { id: number, };
 /**
  * One call from the client: a method and its parameters.
  */
-export type Request = { id: string, } & ({ "method": "overview.get" } | { "method": "overview.subscribe" } | { "method": "device.get", "params": IdParams } | { "method": "device.history", "params": HistoryParams } | { "method": "device.acknowledge", "params": AcknowledgeParams } | { "method": "device.test", "params": TestParams } | { "method": "device.testAbort", "params": IdParams } | { "method": "device.forget", "params": IdParams } | { "method": "filesystem.get", "params": IdParams } | { "method": "scrub.start", "params": IdParams } | { "method": "scrub.cancel", "params": IdParams } | { "method": "events.list", "params": EventsParams } | { "method": "unsubscribe", "params": UnsubscribeParams });
+export type Request = { id: string, } & ({ "method": "overview.get" } | { "method": "overview.subscribe" } | { "method": "device.get", "params": IdParams } | { "method": "device.history", "params": HistoryParams } | { "method": "device.acknowledge", "params": AcknowledgeParams } | { "method": "device.test", "params": TestParams } | { "method": "device.testAbort", "params": IdParams } | { "method": "device.forget", "params": IdParams } | { "method": "filesystem.get", "params": IdParams } | { "method": "scrub.start", "params": IdParams } | { "method": "scrub.pause", "params": IdParams } | { "method": "scrub.resume", "params": IdParams } | { "method": "scrub.cancel", "params": IdParams } | { "method": "events.list", "params": EventsParams } | { "method": "unsubscribe", "params": UnsubscribeParams });
 
 export type RpcError = { code: ErrorCode, message: string, };
 

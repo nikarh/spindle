@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT device_id AS \"id!\" FROM self_tests\n               WHERE status = 'running' AND kind IN ('long', 'selective', 'unknown')",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "self_tests",
+            "name": "device_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "59eef1e93c7eb932d49ed173130df5c606a9b3ae7e2828be9bb48fa259954663"
+}

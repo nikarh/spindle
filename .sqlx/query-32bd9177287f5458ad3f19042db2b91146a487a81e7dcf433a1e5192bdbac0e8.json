@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE long_passes SET status = 'passed', finished_at = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "32bd9177287f5458ad3f19042db2b91146a487a81e7dcf433a1e5192bdbac0e8"
+}

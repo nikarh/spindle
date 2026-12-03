@@ -12,6 +12,10 @@ export function taskLabel(task: string): string {
       return 'Short self-test'
     case 'long':
       return 'Long self-test'
+    case 'selective':
+      return 'Long test slice'
+    case 'unknown':
+      return 'Self-test'
     case 'scrub':
       return 'Scrub'
     default:
@@ -21,7 +25,12 @@ export function taskLabel(task: string): string {
 
 /** When a planned task runs, in words. */
 export function plannedWhen(p: Planned, now: number): string {
-  if (p.running) return 'running now'
+  const done = p.progress === null ? '' : `, ${String(p.progress)}% done`
+  if (p.running) return `running now${done}`
+  if (p.paused && p.waiting === null) {
+    const when = p.next * 1000 <= now ? 'goes on soon' : `goes on ${relative(p.next, now)}`
+    return `${when}${done}`
+  }
   if (p.waiting !== null)
     return `due; waits: ${p.waiting.charAt(0).toLowerCase()}${p.waiting.slice(1)}`
   if (p.next * 1000 <= now) return 'starting soon'
@@ -32,7 +41,13 @@ export function plannedWhen(p: Planned, now: number): string {
 export function scrubLine(fs: FilesystemSummary, now: number): string {
   const s = fs.scrub
   if (s === null) return 'Never scrubbed'
-  if (s.status === 'running') return `Scrubbing since ${relative(s.startedAt, now)}`
+  const done =
+    s.bytesTotal > 0
+      ? `, ${String(Math.min(100, Math.floor((s.bytesDone * 100) / s.bytesTotal)))}% done`
+      : ''
+  if (s.status === 'running') return `Scrubbing since ${relative(s.startedAt, now)}${done}`
+  if (s.status === 'paused')
+    return s.pausedBy === 'user' ? `Scrub paused${done}` : `Scrub paused until its hours${done}`
   const errors = scrubErrorCount(s)
   const at = relative(s.finishedAt ?? s.startedAt, now)
   let result: string

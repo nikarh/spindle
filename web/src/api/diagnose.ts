@@ -1,13 +1,10 @@
 // Why the WebSocket fails. A browser doesn't tell a page why a WebSocket handshake failed, so after one does the UI
-// asks over plain HTTP: `spindle ui-proxy` answers `api/proxy` itself (a ProxyStatus), and without the proxy (the
-// agent serving the UI) that path is a 404 of the agent's.
+// asks over plain HTTP: Spindle answers `api/status` (an AgentStatus) through whatever is in front of it.
 
-import type { ProxyProblem, ProxyStatus } from './generated/api'
+import type { AgentStatus } from './generated/api'
 
 export type Problem =
-  /** The UI proxy can't reach the agent's socket. */
-  | { kind: 'proxy'; socket: string; problem: ProxyProblem }
-  /** Plain HTTP reaches the agent (through the proxy or not), yet the WebSocket fails. */
+  /** Plain HTTP reaches Spindle, yet the WebSocket fails. */
   | { kind: 'answers' }
   /** Something in front of Spindle answered with an error status. */
   | { kind: 'gateway'; status: number }
@@ -20,14 +17,14 @@ export type Problem =
 
 const TIMEOUT_MS = 5_000
 
-function isProxyStatus(value: unknown): value is ProxyStatus {
+function isAgentStatus(value: unknown): value is AgentStatus {
   return typeof value === 'object' && value !== null && 'socket' in value && 'problem' in value
 }
 
 export async function diagnose(base: string): Promise<Problem> {
   let response: Response
   try {
-    response = await fetch(`${base}api/proxy`, {
+    response = await fetch(`${base}api/status`, {
       cache: 'no-store',
       // A redirect is a sign-in page elsewhere: followed, it would fail as a cross-origin request.
       redirect: 'manual',
@@ -39,11 +36,8 @@ export async function diagnose(base: string): Promise<Problem> {
   if (response.type === 'opaqueredirect' || response.status === 401) {
     return { kind: 'signin' }
   }
-  // The agent's own 404: there is no proxy, and the agent answers.
-  if (response.status === 404) return { kind: 'answers' }
   if (!response.ok) return { kind: 'gateway', status: response.status }
   const body: unknown = await response.json().catch(() => null)
-  if (!isProxyStatus(body)) return { kind: 'foreign' }
-  if (body.problem === null) return { kind: 'answers' }
-  return { kind: 'proxy', socket: body.socket, problem: body.problem }
+  if (!isAgentStatus(body)) return { kind: 'foreign' }
+  return { kind: 'answers' }
 }

@@ -193,6 +193,9 @@ function Tests({ tests }: { tests: SelfTest[] }) {
             <td>{testStatus(t)}</td>
             <td>{t.origin === 'drive' ? 'disk’s log' : t.origin}</td>
             <td data-wrap>
+              {t.firstLba !== null &&
+                t.lastLba !== null &&
+                `Sectors ${t.firstLba.toLocaleString()}–${t.lastLba.toLocaleString()}${t.message === '' ? '' : ': '}`}
               {t.message}
               {t.failingLba !== null && ` (LBA ${String(t.failingLba)})`}
             </td>

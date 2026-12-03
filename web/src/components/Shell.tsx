@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { useConnection, useOverview } from '../api/hooks'
 import { href, type Screen } from '../lib/router'
 import { useTabBarAutoHide } from '../lib/useTabBarAutoHide'
-import { ConnectionBanner } from './ConnectionBanner'
+import { AgentBanner, ConnectionBanner } from './ConnectionBanner'
 import classes from './Shell.module.css'
 
 interface Tab {
@@ -89,6 +89,7 @@ export function Shell({ screen, children }: { screen: Screen; children: ReactNod
       </header>
       <main className={classes.main}>
         {offline && <ConnectionBanner connection={connection} />}
+        {!offline && overview.data !== undefined && <AgentBanner agent={overview.data.agent} />}
         <div className={classes.content} data-stale={offline || undefined}>
           {children}
         </div>

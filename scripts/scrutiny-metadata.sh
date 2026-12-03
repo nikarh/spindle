@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerates src/metadata/scrutiny.json from Scrutiny's source (MIT, https://github.com/AnalogJ/scrutiny):
+# Regenerates crates/spindle/src/metadata/scrutiny.json from Scrutiny's source (MIT, https://github.com/AnalogJ/scrutiny):
 # what each SMART attribute is, which way is good, and Backblaze's observed failure rates by value.
 # Usage: scripts/scrutiny-metadata.sh [git ref]
 set -euo pipefail
@@ -14,5 +14,5 @@ mkdir -p "$work/scrutiny/cmd/spindle-metadata"
 cp "$root/scripts/scrutiny-metadata/main.go" "$work/scrutiny/cmd/spindle-metadata/"
 (cd "$work/scrutiny" && go run ./cmd/spindle-metadata) |
   jq --arg commit "$commit" '{source: "https://github.com/AnalogJ/scrutiny", commit: $commit} + .' \
-    > "$root/src/metadata/scrutiny.json"
-echo "src/metadata/scrutiny.json from Scrutiny $commit"
+    > "$root/crates/spindle/src/metadata/scrutiny.json"
+echo "crates/spindle/src/metadata/scrutiny.json from Scrutiny $commit"

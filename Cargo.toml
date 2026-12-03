@@ -1,19 +1,21 @@
-[package]
-name = "spindle"
+[workspace]
+resolver = "3"
+members = ["crates/spindle", "crates/spindle-agent", "crates/spindle-varlink"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-description = "Disk health for one host: SMART history, self-tests and btrfs scrubs on a schedule, and a status that reacts to change"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/nikarh/spindle"
 readme = "README.md"
 keywords = ["smart", "btrfs", "scrub", "disk", "monitoring"]
 categories = ["command-line-utilities", "filesystem", "hardware-support"]
 
-[lints.rust]
+[workspace.lints.rust]
 unsafe_code = "deny"
 
-[lints.clippy]
+[workspace.lints.clippy]
 pedantic = { level = "deny", priority = -1 }
 cargo = { level = "deny", priority = -1 }
 complexity = { level = "deny", priority = -1 }
@@ -44,25 +46,3 @@ debug = false
 strip = true
 panic = "abort"
 
-[dependencies]
-axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws", "json", "query"] }
-flate2 = "1.1.11"
-futures-util = "0.3.34"
-http-body-util = "0.1.5"
-hyper = { version = "1.13.0", features = ["client", "http1", "server"] }
-hyper-util = { version = "0.1.21", features = ["http1", "server", "service", "tokio"] }
-ipnet = "2.12.3"
-jiff = "1.1.0"
-libc = "0.2.191"
-pico-args = "0.5.0"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate"] }
-thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "process", "io-util", "fs"] }
-toml = "1.2.3"
-tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt", "json"] }
-
-[dev-dependencies]
-ts-rs = "12.0.1"

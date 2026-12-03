@@ -83,6 +83,8 @@ type Mutating =
   | 'device.testAbort'
   | 'device.forget'
   | 'scrub.start'
+  | 'scrub.pause'
+  | 'scrub.resume'
   | 'scrub.cancel'
 
 /** A call that changes something: everything shown is refetched after it, and a failure is reported. */

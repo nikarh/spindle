@@ -24,6 +24,8 @@ interface Results {
   'device.forget': null
   'filesystem.get': FilesystemDetail
   'scrub.start': null
+  'scrub.pause': null
+  'scrub.resume': null
   'scrub.cancel': null
   'events.list': Event[]
   unsubscribe: null

@@ -1,7 +1,7 @@
 [env]
 # Queries are checked against the committed .sqlx/ data; `mise run db:prepare` refreshes it.
 SQLX_OFFLINE = "true"
-# Where `cargo test` writes the TypeScript bindings of src/api.rs.
+# Where `cargo test` writes the TypeScript bindings of crates/spindle/src/api.rs.
 TS_RS_EXPORT_DIR = { value = "web/src/api/generated", relative = true }
 # 64-bit integers (unix times, byte counts) as plain numbers: they all fit in 2^53.
 TS_RS_LARGE_INT = "number"

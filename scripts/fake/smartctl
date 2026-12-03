@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A stand-in for smartctl in development: answers from tests/fixtures/smartctl by device name (dev/devices.map),
-# and runs self-tests that take a minute (short) or five (long).
+# and runs self-tests that take a minute (short), five (long) or a minute and a half (a selective range).
 set -euo pipefail
 dev="${SPINDLE_DEV_DIR:?}"
 device="${*: -1}"
@@ -13,6 +13,7 @@ fixture="$(cd "$(dirname "$0")/../.." && pwd)/tests/fixtures/smartctl/$fixture.j
 case " $* " in
   *" -t "*)
     kind="$(echo "$*" | sed -E 's/.*-t ([a-z]+).*/\1/')"
+    [ "$kind" = select ] && kind=selective
     echo "$kind $(date +%s)" > "$state.test"
     echo '{"smartctl":{"exit_status":0}}'
     exit 0 ;;
@@ -30,7 +31,7 @@ now=$(date +%s)
 running=""
 if [ -f "$state.test" ]; then
   read -r kind start < "$state.test"
-  length=$([ "$kind" = short ] && echo 60 || echo 300)
+  length=$(case "$kind" in short) echo 60 ;; selective) echo 90 ;; *) echo 300 ;; esac)
   if [ $((now - start)) -ge "$length" ]; then
     echo "$kind $start done" >> "$state.log"; rm "$state.test"
   else
@@ -52,7 +53,9 @@ jq --arg running "$running" --rawfile log <(cat "$state.log" 2>/dev/null || true
     else . end
   | .ata_smart_self_test_log.extended.table = (
       [ $entries | reverse[] | {
-          type: {value: (if .[0] == "short" then 1 else 2 end), string: (if .[0] == "short" then "Short offline" else "Extended offline" end)},
+          type: (if .[0] == "short" then {value: 1, string: "Short offline"}
+                 elif .[0] == "selective" then {value: 4, string: "Selective offline"}
+                 else {value: 2, string: "Extended offline"} end),
           status: (if .[2] == "aborted" then {value: 16, string: "Aborted by host", passed: false}
                    else {value: 0, string: "Completed without error", passed: true} end),
           lifetime_hours: $poh } ]

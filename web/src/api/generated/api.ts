@@ -3,6 +3,38 @@
 export type Acknowledgement = { id: number, ts: number, note: string, };
 
 /**
+ * Why Spindle can't reach the agent.
+ */
+export type AgentProblem = { kind: AgentProblemKind, 
+/**
+ * The error as the OS put it.
+ */
+error: string, 
+/**
+ * What it means and what to check.
+ */
+hint: string, };
+
+export type AgentProblemKind = "notFound" | "permissionDenied" | "refused" | "noAnswer" | "other";
+
+/**
+ * Whether Spindle reaches the host agent, and if not, why.
+ */
+export type AgentStatus = { 
+/**
+ * The agent's socket.
+ */
+socket: string, 
+/**
+ * `null`: the agent answers.
+ */
+problem: AgentProblem | null, 
+/**
+ * Since when it doesn't.
+ */
+since: number | null, };
+
+/**
  * One value of a disk, as it is now and how it changed.
  */
 export type Attribute = { key: string, name: string, description: string, kind: Kind, ideal: Ideal, critical: boolean, 
@@ -149,7 +181,7 @@ critical: boolean, display: Display, unit: string | null, thresholds: Array<Thre
 /**
  * The start page: every disk and filesystem, and what is planned.
  */
-export type Overview = { host: string, version: string, now: number, devices: Array<DeviceSummary>, filesystems: Array<FilesystemSummary>, schedule: Array<Planned>, settings: Settings, };
+export type Overview = { host: string, version: string, now: number, devices: Array<DeviceSummary>, filesystems: Array<FilesystemSummary>, schedule: Array<Planned>, settings: Settings, agent: AgentStatus, };
 
 /**
  * A scheduled task: when it last ran, when it is due, and what holds it back.
@@ -158,49 +190,39 @@ export type Planned = {
 /**
  * `short`, `long` or `scrub`.
  */
-task: string, deviceId: number | null, filesystemId: number | null, subject: string, last: number | null, 
+task: string, deviceId: number | null, filesystemId: number | null, subject: string, 
 /**
- * When it is due (it may start once due, in the allowed hours).
+ * Seconds between runs; `null`: not scheduled (shown while one is under way).
+ */
+every: number | null, 
+/**
+ * Local hours it runs in, `start-end`.
+ */
+hours: string, last: number | null, 
+/**
+ * When it is due (it may start once due, in its hours).
  */
 due: number, 
 /**
- * The earliest time it may start: due, moved into the allowed hours.
+ * The earliest time it may start or go on: due, moved into its hours.
  */
 next: number, running: boolean, 
+/**
+ * A scrub paused (until its next hours, or from the UI), or a long pass between slices.
+ */
+paused: boolean, 
+/**
+ * Percent done of a scrub or long pass under way.
+ */
+progress: number | null, 
+/**
+ * How it runs, when that needs saying: "In slices over about 4 days".
+ */
+note: string | null, 
 /**
  * Why it waits although due (another test, a scrub, the disk is asleep...).
  */
 waiting: string | null, };
-
-/**
- * Why the proxy can't reach the agent.
- */
-export type ProxyProblem = { kind: ProxyProblemKind, 
-/**
- * The error as the OS (or the HTTP client) put it.
- */
-error: string, 
-/**
- * What it means and what to check.
- */
-hint: string, };
-
-export type ProxyProblemKind = "notFound" | "permissionDenied" | "refused" | "noAnswer" | "other";
-
-/**
- * What `spindle ui-proxy` answers itself on `GET /api/proxy`, and in the body of its 502s: whether it reaches the
- * agent's socket, and if not, why. A browser can't read why a WebSocket handshake failed, so the UI asks this after
- * one does. Without the proxy (the UI reached on the agent directly, as in development) the path is a 404.
- */
-export type ProxyStatus = { 
-/**
- * The agent's socket the proxy connects to.
- */
-socket: string, 
-/**
- * `null`: the agent answers on it.
- */
-problem: ProxyProblem | null, };
 
 export type Scrub = { id: number, 
 /**
@@ -208,9 +230,13 @@ export type Scrub = { id: number,
  */
 origin: string, startedAt: number, finishedAt: number | null, 
 /**
- * `running`, `finished`, `canceled`, `interrupted`, `failed`.
+ * `running`, `paused`, `finished`, `canceled`, `interrupted`, `failed`.
  */
-status: string, bytesTotal: number, bytesDone: number, errors: ScrubErrors, 
+status: string, 
+/**
+ * Who paused it: `schedule` (resumed in its next hours) or `user`.
+ */
+pausedBy: string | null, bytesTotal: number, bytesDone: number, errors: ScrubErrors, 
 /**
  * By devid.
  */
@@ -220,7 +246,7 @@ export type ScrubErrors = { readErrors: number, csumErrors: number, verifyErrors
 
 export type SelfTest = { id: number, 
 /**
- * `short` or `long`.
+ * `short`, `long`, `selective` (a slice of a long pass) or `unknown`.
  */
 kind: string, 
 /**
@@ -234,7 +260,11 @@ status: string, message: string, remaining: number | null, lifetimeHours: number
 /**
  * The start time is reckoned from the disk's power-on hours, not known.
  */
-approximate: boolean, };
+approximate: boolean, 
+/**
+ * The sectors a selective test reads.
+ */
+firstLba: number | null, lastLba: number | null, };
 
 /**
  * A key's changes over time: `[time, number, normalized value]`, oldest first. The last point holds until
@@ -247,7 +277,7 @@ export type Series = { key: string, points: Array<[number, number | null, number
 imported: Array<number>, until: number | null, acknowledgements: Array<number>, };
 
 /**
- * The schedule's settings, so the UI can say what "due" means.
+ * The schedule's defaults (disks and filesystems may have their own: see [`Planned`]).
  */
 export type Settings = { 
 /**
@@ -257,7 +287,19 @@ interval: number,
 /**
  * Seconds between short tests of a disk; `null`: off.
  */
-shortEvery: number | null, longEvery: number | null, testHours: string, scrubEvery: number | null, scrubHours: string, 
+shortEvery: number | null, 
+/**
+ * Seconds between long passes over a disk; `null`: off.
+ */
+longEvery: number | null, scrubEvery: number | null, 
+/**
+ * Local hours in which scheduled work runs, `start-end`.
+ */
+hours: string, 
+/**
+ * The time zone of those hours.
+ */
+timeZone: string, 
 /**
  * Seconds a rise stays a warning.
  */

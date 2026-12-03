@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT MAX(started_at) FROM self_tests WHERE device_id = ? AND kind = 'short'",
+  "describe": {
+    "columns": [
+      {
+        "name": "MAX(started_at)",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "803da9843c38592430718e52eecd1f4ce9a2e94e6bc81562b5eb93136caeb887"
+}
