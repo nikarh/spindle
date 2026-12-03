@@ -1,7 +1,7 @@
 # Spindle
 
 Disk health for one host. Spindle reads every disk's SMART data on a schedule and keeps its history. It runs
-short and long self-tests and btrfs scrubs on a schedule of its own. A web UI shows what changed and when.
+self-tests and btrfs scrubs on a schedule of its own, in the hours you allow. A web UI shows what changed and when.
 
 Its status reacts to **change** rather than to counts. A disk with 20 CRC errors from a bad cable a year ago is
 not red forever. You **acknowledge** a disk, and from then on it is flagged only when a counter rises again, a
@@ -15,114 +15,167 @@ self-test fails, or the disk itself says it is failing.
   - **Failing** means a counter fell below the manufacturer's threshold now, SMART's overall result is FAILED, a
     self-test failed after the baseline, or a scrub found errors it couldn't repair.
   - Counts that were already there when Spindle first saw the disk, and nothing since, are notices.
-- **Self-tests on a schedule:**
-  - Short weekly, long monthly, by default.
-  - They start only in the hours you allow.
-  - One long test at a time, never during a scrub of the disk's filesystem.
+- **A schedule you can see.** The Schedule page lists every planned task: when it last ran, when it is due, and
+  what it waits for.
+  - Everything runs in the allowed hours (08:00–13:00 by default), per disk and per filesystem if you like, so the
+    disks are quiet at night.
+  - A short test every 30 days and a full surface read every 180 days, by default.
+  - A disk whose long test doesn't fit in the hours is read in **slices** (selective self-tests), one window at a
+    time, until the whole surface is done. A slice still running when the hours end is stopped and read again later.
+  - One long job at a time: a long test or slice never runs during another one, nor during a scrub of the disk's
+    filesystem.
   - A sleeping disk is never woken just to be read.
 - **btrfs scrubs:**
-  - Started from the UI or on a schedule, with progress, per-device errors and a history.
-  - A scrub that stops with the agent is resumed when it starts again.
+  - Every 90 days by default, or from the UI, with progress, per-device errors and a history.
+  - A scheduled scrub still running when its hours end is **paused** and resumed in the next window. You can pause
+    and resume one from the UI too.
+  - A scrub that stops with the agent is resumed when the agent is back.
   - Scrubs started outside Spindle are noticed too.
 - **Imports Scrutiny's history** (see below). Attribute names, descriptions and Backblaze failure rates come from
   [Scrutiny](https://github.com/AnalogJ/scrutiny)'s metadata.
 
-One agent per host, with its own UI. The agent runs on the host as root, with only the capabilities smartctl and
-btrfs need. The UI is served on a unix socket that a small proxy in a container exposes behind your
-authenticating reverse proxy.
+## How it fits together
+
+Spindle is two programs:
+
+- **`spindle-agent`** runs on the host as root (with only the capabilities smartctl and btrfs need). It is small
+  and keeps no state: it answers a fixed set of calls on a unix socket, `/run/spindle/agent.sock`. It lists the
+  disks and btrfs filesystems, reads a disk's SMART data, starts and aborts self-tests, and starts, cancels and
+  reports btrfs scrubs. It decides nothing.
+- **`spindle`**, the server, runs in a container, unprivileged. It holds the database, the configuration, the
+  schedule and the health logic, and serves the web UI. Everything it does to a disk goes through the agent.
+
+Only root and members of the socket's group (`spindle`) may call the agent. The socket speaks
+[Varlink](https://varlink.org) (interface `io.spindle.Agent`, described in
+`crates/spindle-varlink/src/io.spindle.Agent.varlink`), so you can call it by hand:
+
+```sh
+varlinkctl introspect /run/spindle/agent.sock io.spindle.Agent
+varlinkctl call /run/spindle/agent.sock io.spindle.Agent.Inventory '{}'
+```
 
 ## Install
 
-Spindle needs `smartctl` (smartmontools 7.0 or later) and, for scrubs, `btrfs` (btrfs-progs).
+### The agent
 
-On Arch Linux, use the package (`mise run package` builds `out/spindle-x86_64.pkg.tar.zst`):
+The agent needs `smartctl` (smartmontools 7.0 or later) and, for scrubs, `btrfs` (btrfs-progs).
+
+On Arch Linux, use the package (`mise run package` builds `out/spindle-agent-x86_64.pkg.tar.zst`):
 
 ```sh
-pacman -U spindle-x86_64.pkg.tar.zst
-systemctl enable --now spindle
+pacman -U spindle-agent-x86_64.pkg.tar.zst
+systemctl enable --now spindle-agent
 ```
 
-Elsewhere, install the static binary (`out/spindle-x86_64`) as `/usr/bin/spindle`, then install the files from
-`dist/`:
+Elsewhere, install the static binary (`out/spindle-agent-x86_64`) as `/usr/bin/spindle-agent`, then install the
+files from `dist/`:
 
 | From | To |
 |---|---|
-| `spindle.service` | `/usr/lib/systemd/system/` |
-| `spindle.sysusers` | `/usr/lib/sysusers.d/spindle.conf` |
-| `spindle.tmpfiles` | `/usr/lib/tmpfiles.d/spindle.conf` |
-| `config.toml` | `/etc/spindle/` |
+| `spindle-agent.service` | `/usr/lib/systemd/system/` |
+| `spindle-agent.sysusers` | `/usr/lib/sysusers.d/spindle-agent.conf` |
+| `spindle-agent.tmpfiles` | `/usr/lib/tmpfiles.d/spindle-agent.conf` |
 
-Then run `systemd-sysusers`, `systemd-tmpfiles --create` and `systemctl enable --now spindle`.
+Then run `systemd-sysusers`, `systemd-tmpfiles --create` and `systemctl enable --now spindle-agent`.
 
 The unit runs the agent as root with a reduced set of capabilities (`CAP_SYS_ADMIN` and `CAP_SYS_RAWIO` for SMART
-commands and scrubs), access to block devices only, and a read-only system apart from its state directory,
-`/var/lib/btrfs` (scrub status files) and `/run/spindle-ui`.
+commands and scrubs), access to disk devices only, no network, and a read-only system apart from `/run/spindle` and
+`/var/lib/btrfs` (btrfs-progs' scrub status files). A scrub runs as the agent's child: stopping the agent cancels
+it, and the server resumes it.
 
-## Configuration
-
-`/etc/spindle/config.toml` (or `--config`, or `$SPINDLE_CONFIG`). Every setting is optional. Durations are written
-like `30s`, `30m`, `12h`, `7d` or `2w`. Hours are local, written `start-end`: `1-6` starts at 01:00 and ends before
-06:00, `22-4` wraps past midnight, and `0-24` means any time.
-
-| Setting | Default | |
-|---|---|---|
-| `database` | `/var/lib/spindle/spindle.db` | The SQLite database (`$STATE_DIRECTORY/spindle.db` under systemd). |
-| `ui.socket` | `/run/spindle-ui/ui.sock` | The UI's unix socket, for `spindle ui-proxy`. `""` for none. Only root, the agent's user and the socket's group may use it. |
-| `ui.listen` | none | Also serve the UI over TCP, **without authentication** (development). |
-| `smart.interval` | `30m` | How often every disk is read. A sleeping disk is skipped until it wakes. |
-| `smart.devices` | every disk | Only these device paths (`/dev/disk/by-id/...`). Virtual devices are never read. |
-| `smart.exclude` | `[]` | Kernel names never read (`sdf`). |
-| `self_tests.short` | `7d` | Short self-test of each disk this often. `off`: never. |
-| `self_tests.long` | `30d` | Long self-test of each disk this often. `off`: never. |
-| `self_tests.hours` | `1-6` | When scheduled tests may start. |
-| `scrub.every` | `30d` | Scrub of each btrfs filesystem this often. `off`: never (the UI can still start one). |
-| `scrub.hours` | `1-6` | When scheduled scrubs may start. |
-| `scrub.resume` | `true` | Resume a scrub that stopped with the agent. |
-| `health.recent` | `30d` | How long a rise stays a warning before it becomes a notice. |
-
-A task that is due waits for its hours. When it waits for something else, the UI says why: another long test is
-running, the filesystem is being scrubbed, or the disk is asleep. The Schedule page lists every planned task.
-
-## The UI container
-
-`spindle ui-proxy` serves the UI and passes its API through to the agent's socket. It has no login of its own, so
-put it behind a reverse proxy that authenticates, and tell it that proxy's address:
+### The server
 
 ```yaml
 services:
   spindle:
     image: ghcr.io/nikarh/spindle:main
     restart: unless-stopped
-    # Anything; it needs the socket's group (spindle-ui), by number: getent group spindle-ui
+    # Any user; it needs the agent's group (spindle), by number: getent group spindle
     user: "65534:65534"
     group_add: ["461"]
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     volumes:
-      - /run/spindle-ui:/run/spindle-ui:ro
+      - spindle:/data
+      - /run/spindle:/run/spindle
+      - ./spindle.toml:/etc/spindle/config.toml:ro
     environment:
+      # The hours in the configuration are in this time zone.
+      TZ: Europe/Berlin
       # Only requests from these addresses (the reverse proxy's), and only those naming a user.
       SPINDLE_TRUSTED_PROXIES: 172.30.0.2/32
       SPINDLE_USER_HEADER: Remote-User
+
+volumes:
+  spindle:
 ```
 
-- `read_only`, `cap_drop: [ALL]` and `no-new-privileges`: the proxy writes nothing, needs no capabilities and never
-  changes its user.
-- `user` and `group_add`: the socket is `0660`, owned by `root:spindle-ui`. Membership of that group, and nothing
-  else, gives access to the agent.
-- `/run/spindle-ui` is mounted as a directory, not the socket, so the container still reaches the socket after the
-  agent restarts and makes a new one.
-- `SPINDLE_TRUSTED_PROXIES` (`--trusted-proxy`, required) and `SPINDLE_USER_HEADER` (`--user-header`): the UI has
-  full control of the agent, so only the authenticating proxy may reach it.
+- `read_only`, `cap_drop: [ALL]` and `no-new-privileges`: the server writes only its database, needs no
+  capabilities and never changes its user.
+- `user` and `group_add`: the agent's socket is `0660`, owned by `root:spindle`. Membership of that group, and
+  nothing else, lets the server call the agent.
+- `/run/spindle` is mounted as a directory, not the socket, so the server still reaches the socket after the agent
+  restarts and makes a new one.
+- `/data` holds the database. A new named volume is writable by any user; a bind mount must be writable by the
+  container's user.
+- `TZ`: the allowed hours are local time. Without it they are UTC.
+- `SPINDLE_TRUSTED_PROXIES` (required) and `SPINDLE_USER_HEADER`: the UI has no login of its own and full control
+  of the schedule, tests and scrubs, so put it behind a reverse proxy that authenticates, and only that proxy may
+  reach it. The configuration file can set them instead (`http.trusted_proxies`, `http.user_header`).
 
-The image's healthcheck is `spindle healthcheck`. When the proxy can't reach the agent, the UI explains why (no
-socket, permission denied, agent not answering).
+The image's healthcheck is `spindle healthcheck`. When the server can't reach the agent, the UI says why (no
+socket, permission denied, agent not answering) and what to check.
+
+## Configuration
+
+`/etc/spindle/config.toml` (or `--config`, or `$SPINDLE_CONFIG`); `dist/config.toml` is an example. Every setting
+is optional, and without a file the defaults apply. Durations are written like `30s`, `30m`, `12h`, `7d` or `2w`.
+Hours are local, written `start-end`: `8-13` starts at 08:00 and ends before 13:00, `22-4` wraps past midnight,
+and `0-24` means any time.
+
+| Setting | Default | |
+|---|---|---|
+| `database` | `/data/spindle.db` | The SQLite database. |
+| `agent` | `/run/spindle/agent.sock` | The agent's socket. |
+| `http.listen` | `0.0.0.0:8080` | Where the UI is served. `spindle healthcheck --address` must follow it. |
+| `http.trusted_proxies` | none (required) | Addresses or CIDRs of the authenticating reverse proxy (`$SPINDLE_TRUSTED_PROXIES`, comma-separated). |
+| `http.user_header` | none | The header the proxy names the user in; requests without it are refused (`$SPINDLE_USER_HEADER`). |
+| `smart.interval` | `30m` | How often every disk is read. A sleeping disk is skipped until it wakes. |
+| `smart.exclude` | `[]` | Kernel names never read (`sdf`). Virtual devices are never read. |
+| `schedule.hours` | `8-13` | When scheduled work runs: tests start, long tests and scrubs run. |
+| `tests.short` | `30d` | A short self-test of each disk this often. `off`: never. |
+| `tests.long` | `180d` | A read of each disk's whole surface this often. `off`: never. |
+| `scrub.every` | `90d` | A scrub of each btrfs filesystem this often. `off`: never (the UI can still start one). |
+| `health.recent` | `30d` | How long a rise stays a warning before it becomes a notice. |
+
+A disk or a filesystem can have its own schedule. Disks are named by WWN ident (`wwn-0x…`), serial number or kernel
+name; filesystems by label or fsid:
+
+```toml
+[disks."wwn-0x5000c500a1b2c3d4"]
+short = "14d"
+long = "off"
+hours = "9-12"
+
+[filesystems.archive]
+every = "180d"
+hours = "10-13"
+```
+
+`short`, `long` and `hours` for a disk, `every` and `hours` for a filesystem; what is left out comes from the
+defaults above.
+
+**Long tests.** A disk whose long test (its own estimate) fits in its hours runs a full long test there. Otherwise
+it is read in selective slices sized to what is left of the window. Either way, one long job runs at a time.
+
+**Scrubs.** A scrub runs per btrfs filesystem. When its hours end it is paused, and it is resumed in the next window
+before anything new starts. A scrub started from the UI is not bound by the hours.
 
 ## Importing Scrutiny's history
 
 Spindle can import Scrutiny's history: its device list and the values InfluxDB keeps. Each value is imported
-up to the first reading Spindle has of it, so you can import into a running agent. Rises in the imported history
+up to the first reading Spindle has of it, so you can import into a running server. Rises in the imported history
 become events, marked as imported, and charts show the imported part greyed out.
 
 With Scrutiny's web app on `localhost:8080` and its InfluxDB on `localhost:8086` (the defaults; the token is
@@ -136,7 +189,15 @@ for bucket in metrics metrics_weekly metrics_monthly metrics_yearly; do
     --data "from(bucket: \"$bucket\") |> range(start: 0) |> filter(fn: (r) => r._measurement == \"smart\")" \
     > "$bucket.csv"
 done
-spindle import-scrutiny summary.json metrics*.csv
+```
+
+Then run the import in the server's container, with the files where it can read them (here the current directory,
+mounted at `/import`):
+
+```sh
+docker compose run --rm -v "$PWD:/import:ro" spindle \
+  import-scrutiny /import/summary.json /import/metrics.csv /import/metrics_weekly.csv \
+  /import/metrics_monthly.csv /import/metrics_yearly.csv
 ```
 
 Disks are matched by WWN, or by model and serial when there is no WWN. A disk Spindle hasn't seen yet is created,
@@ -146,15 +207,19 @@ and it shows as missing until it is found. Forget a disk that is gone from its p
 
 [mise](https://mise.jdx.dev) installs the tools and runs the tasks:
 
-- `mise run dev`: the agent on fixtures (fake `smartctl` and `btrfs`) and the UI on http://localhost:5173.
+- `mise run dev`: the agent on fixtures (fake `smartctl` and `btrfs`, a made-up sysfs in `dev/`, no root and no real
+  disks), the server, and the UI on http://localhost:5173.
 - `mise run check`: formatting, lints, tests, cargo-deny, and that generated files are current.
-- `mise run package`: the static binary and the Arch package, in `out/`.
-- `mise run docker`: the UI image.
+- `mise run package`: the static binaries of the agent and the server, and the agent's Arch package, in `out/`.
+- `mise run docker`: the server's image.
 - `mise run metadata`: regenerates the attribute metadata from Scrutiny's source.
+
+The workspace has three crates: `crates/spindle` (the server), `crates/spindle-agent` and `crates/spindle-varlink`
+(the Varlink wire format and the agent's interface, shared by both).
 
 ## License
 
 MIT OR Apache-2.0, at your option.
 
-`src/metadata/scrutiny.json` is derived from Scrutiny's attribute metadata, copyright Jason Kulatunga, under the MIT
-license.
+`crates/spindle/src/metadata/scrutiny.json` is derived from Scrutiny's attribute metadata, copyright Jason
+Kulatunga, under the MIT license.
