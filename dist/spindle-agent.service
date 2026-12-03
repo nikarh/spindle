@@ -1,25 +1,21 @@
 [Unit]
-Description=spindle: disk health (SMART history, self-tests, btrfs scrubs)
+Description=Spindle's host agent: SMART commands and btrfs scrubs for the Spindle server
 After=local-fs.target systemd-tmpfiles-setup.service
 
 [Service]
 Type=notify
 NotifyAccess=main
-# Settings are in /etc/spindle/config.toml: change them there, then restart.
-ExecStart=/usr/bin/spindle
+ExecStart=/usr/bin/spindle-agent
 Restart=on-failure
 RestartSec=5s
-# A scrub (btrfs scrub -B) runs as the agent's child: stopping the agent cancels it, and the next start resumes it.
+# A scrub (btrfs scrub -B) runs as the agent's child: stopping the agent cancels it, and the server resumes it.
 KillMode=control-group
 
 # root, but with only what smartctl and btrfs need: raw disk commands (SMART, self-tests) and the scrub ioctls.
 CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_RAWIO CAP_DAC_OVERRIDE CAP_CHOWN CAP_FOWNER
-StateDirectory=spindle
-StateDirectoryMode=0700
-ConfigurationDirectory=spindle
-# /run/spindle-ui (made by spindle.tmpfiles: root:spindle-ui, 2770) is where ui.socket goes, for the UI in a
-# container (spindle ui-proxy). /var/lib/btrfs holds btrfs-progs' scrub status files.
-ReadWritePaths=-/run/spindle-ui -/var/lib/btrfs
+# /run/spindle (spindle-agent.tmpfiles: root:spindle, 2770) holds the socket. /var/lib/btrfs holds btrfs-progs' scrub
+# status files.
+ReadWritePaths=/run/spindle -/var/lib/btrfs
 # The disks themselves (and the usual /dev/null and the like, which `closed` keeps).
 DevicePolicy=closed
 DeviceAllow=block-sd rw
@@ -30,11 +26,14 @@ DeviceAllow=char-sg rw
 DeviceAllow=char-bsg rw
 DeviceAllow=/dev/btrfs-control rw
 
+# Only its unix socket: no network at all.
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=yes
-PrivateNetwork=no
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
@@ -48,7 +47,6 @@ MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 UMask=0077
 
 [Install]

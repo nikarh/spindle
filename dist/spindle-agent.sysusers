@@ -1,0 +1,3 @@
+# The group whose members may call the agent (/usr/lib/sysusers.d/spindle-agent.conf): give it to Spindle's container
+# with group_add.
+g spindle -

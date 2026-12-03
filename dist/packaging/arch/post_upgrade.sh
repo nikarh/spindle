@@ -1,6 +1,6 @@
 # The body of the function nfpm wraps it in.
-systemd-sysusers spindle.conf
-systemd-tmpfiles --create spindle.conf
+systemd-sysusers spindle-agent.conf
+systemd-tmpfiles --create spindle-agent.conf
 systemctl daemon-reload
-# A running agent restarts with the new version; a scrub it was running is resumed.
-systemctl try-restart spindle
+# A running agent restarts with the new version; the server resumes a scrub it was running.
+systemctl try-restart spindle-agent

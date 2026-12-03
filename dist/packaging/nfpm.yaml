@@ -1,11 +1,11 @@
-# nfpm config of the agent's Arch Linux package, built by scripts/package.sh from a static release binary.
-name: spindle
+# nfpm config of the host agent's Arch Linux package, built by scripts/package.sh from a static release binary.
+name: spindle-agent
 arch: ${SPINDLE_ARCH}
 version: ${SPINDLE_PKG_VERSION}
 version_schema: none
 release: 1
 maintainer: Nikolay Arhipov <nikarh@users.noreply.github.com>
-description: Disk health for one host - SMART history, self-tests and btrfs scrubs on a schedule, with a web UI
+description: Spindle's host agent - runs smartctl and btrfs scrubs for the Spindle server over a Varlink socket
 homepage: https://github.com/nikarh/spindle
 license: MIT OR Apache-2.0
 
@@ -24,30 +24,25 @@ archlinux:
     postupgrade: dist/packaging/arch/post_upgrade.sh
 
 contents:
-  - src: target/package/spindle
-    dst: /usr/bin/spindle
+  - src: target/package/spindle-agent
+    dst: /usr/bin/spindle-agent
     file_info:
       mode: 0755
-  - src: dist/spindle.service
-    dst: /usr/lib/systemd/system/spindle.service
+  - src: dist/spindle-agent.service
+    dst: /usr/lib/systemd/system/spindle-agent.service
     file_info:
       mode: 0644
-  - src: dist/spindle.sysusers
-    dst: /usr/lib/sysusers.d/spindle.conf
+  - src: dist/spindle-agent.sysusers
+    dst: /usr/lib/sysusers.d/spindle-agent.conf
     file_info:
       mode: 0644
-  - src: dist/spindle.tmpfiles
-    dst: /usr/lib/tmpfiles.d/spindle.conf
-    file_info:
-      mode: 0644
-  - src: dist/config.toml
-    dst: /etc/spindle/config.toml
-    type: config|noreplace
+  - src: dist/spindle-agent.tmpfiles
+    dst: /usr/lib/tmpfiles.d/spindle-agent.conf
     file_info:
       mode: 0644
   - src: README.md
-    dst: /usr/share/doc/spindle/README.md
+    dst: /usr/share/doc/spindle-agent/README.md
   - src: LICENSE-MIT
-    dst: /usr/share/licenses/spindle/LICENSE-MIT
+    dst: /usr/share/licenses/spindle-agent/LICENSE-MIT
   - src: LICENSE-APACHE
-    dst: /usr/share/licenses/spindle/LICENSE-APACHE
+    dst: /usr/share/licenses/spindle-agent/LICENSE-APACHE
