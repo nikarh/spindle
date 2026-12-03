@@ -1,0 +1,73 @@
+name: Drive statistics
+
+# Once a week: when drive-failure-stats has published a newer data release than crates/spindle-drive-stats/
+# drive-stats.lock names, opens a pull request that moves the lock to it (`mise run drive-stats:update`, which
+# verifies both signatures and the checksums before it writes the lock). Merged, it reaches the `main` image like any
+# other commit; data updates get no release of their own.
+
+on:
+  schedule:
+    - cron: '23 5 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drive-stats
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: newer drive statistics
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The release bot's secrets: a pull request it opens runs CI, one opened with GITHUB_TOKEN wouldn't.
+    environment: release
+    steps:
+      - name: Generate GitHub token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: token
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.token.outputs.token }}
+      # In Alpine: checking the ML-DSA signature takes OpenSSL 3.5, newer than the runner's.
+      - name: Move the lock to the newest data release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e GH_TOKEN -e HOST_ID="$(id -u):$(id -g)" alpine:3.23 sh -c '
+            apk add --no-cache bash coreutils curl gnupg openssl > /dev/null &&
+            scripts/drive-stats.sh update &&
+            chown -R "$HOST_ID" crates/spindle-drive-stats'
+      - name: Open a pull request
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          BOT: ${{ steps.token.outputs.app-slug }}
+          LOCK: crates/spindle-drive-stats/drive-stats.lock
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- "$LOCK"; then
+            echo "The lock names the newest data release already"
+            exit 0
+          fi
+          tag=$(awk '$1 == "tag" { print $2 }' "$LOCK")
+          branch="drive-stats/${tag}"
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "A pull request for ${tag} exists already (branch ${branch})"
+            exit 0
+          fi
+          id=$(gh api "/users/${BOT}[bot]" --jq .id)
+          git config user.name "${BOT}[bot]"
+          git config user.email "${id}+${BOT}[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -m "chore(data): Backblaze drive statistics ${tag}" -- "$LOCK"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "chore(data): Backblaze drive statistics ${tag}" \
+            --body "drive-failure-stats has published \`${tag}\`: [the release](https://github.com/nikarh/drive-failure-stats/releases/tag/${tag}).
+
+          The lock now names its files; both signatures (ML-DSA-87 and GPG, by the pinned keys) and the checksums verified. Merged, it reaches the \`main\` image."

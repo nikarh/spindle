@@ -58,9 +58,9 @@ description = "Audit dependencies: advisories, licenses, duplicates, sources"
 run = "cargo deny check"
 
 [tasks.ci]
-description = "What CI's check job runs: lint, tests, and that generated files are up to date"
+description = "What CI's check job runs: lint, tests, that generated files are up to date, and that workflows use pinned, allowed actions"
 depends = ["lint", "test"]
-run = "git diff --exit-code -- web/src/api/generated .sqlx"
+run = ["git diff --exit-code -- web/src/api/generated .sqlx", "scripts/check-actions.sh"]
 
 [tasks.check]
 description = "Everything CI checks"
