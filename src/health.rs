@@ -149,11 +149,17 @@ fn day(ts: i64) -> String {
 pub fn evaluate(input: &Input) -> Vec<Finding> {
     let mut findings = Vec::new();
     if let Some(since) = input.missing_since {
+        // Gone for longer than `recent`: most likely taken out on purpose. Forget it to drop it.
+        let (level, more) = if input.now - since > input.recent {
+            (Level::Notice, " Forget it if it was taken out.")
+        } else {
+            (Level::Warning, "")
+        };
         findings.push(Finding {
-            level: Level::Warning,
+            level,
             key: None,
             title: "Not found".to_owned(),
-            detail: format!("The disk hasn't been seen since {}.", day(since)),
+            detail: format!("The disk hasn't been seen since {}.{more}", day(since)),
             since: Some(since),
         });
     }
@@ -367,6 +373,15 @@ mod tests {
             rotational: true,
             ..Input::default()
         }
+    }
+
+    #[test]
+    fn a_disk_long_gone_is_a_notice() {
+        let mut i = input("ata.9", &[(0, 1)], 50);
+        i.missing_since = Some(40 * DAY);
+        assert_eq!(level(&evaluate(&i)), Level::Warning);
+        i.missing_since = Some(10 * DAY);
+        assert_eq!(level(&evaluate(&i)), Level::Notice);
     }
 
     #[test]
