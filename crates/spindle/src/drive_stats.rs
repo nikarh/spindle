@@ -18,7 +18,7 @@ use crate::api::{
 use crate::metadata;
 use decode::Kind;
 pub use spindle_drive_stats::DATA;
-use spindle_drive_stats::{Before, Bucket, Cell, Data, Group, Model, Signs, Stats};
+use spindle_drive_stats::{Before, Bucket, Buckets, Cell, Data, Group, Model, Signs, Stats};
 
 /// What the figures of a disk are looked up by.
 pub struct Disk<'a> {
@@ -73,8 +73,8 @@ fn rate(drives: Option<u64>, drive_days: u64, failures: u64) -> Option<Backblaze
     })
 }
 
-fn stats_rate(s: &Stats) -> Option<BackblazeRate> {
-    rate(Some(s.drives), s.drive_days, s.failures)
+fn stats_rate(s: Stats) -> Option<BackblazeRate> {
+    rate(Some(s.drives()), s.drive_days(), s.failures())
 }
 
 fn bucket_rate(b: &Bucket) -> Option<BackblazeRate> {
@@ -124,7 +124,7 @@ fn terabytes(bytes: u64) -> String {
 }
 
 /// The model of the disk in the data, or why there is none.
-fn matching<'d>(data: &'d Data, disk: &Disk, ssd: bool) -> Result<&'d Model, String> {
+fn matching<'d>(data: &'d Data, disk: &Disk, ssd: bool) -> Result<Model<'d>, String> {
     let key = model::key(disk.model);
     if key.is_empty() {
         return Err("The disk reports no model.".to_owned());
@@ -132,8 +132,8 @@ fn matching<'d>(data: &'d Data, disk: &Disk, ssd: bool) -> Result<&'d Model, Str
     let Some(m) = data.model(&key) else {
         return Err(format!("Backblaze doesn't run {key}."));
     };
-    if m.ssd != ssd {
-        let (theirs, this) = if m.ssd {
+    if m.ssd() != ssd {
+        let (theirs, this) = if m.ssd() {
             ("an SSD", "a hard disk")
         } else {
             ("a hard disk", "an SSD")
@@ -143,11 +143,12 @@ fn matching<'d>(data: &'d Data, disk: &Disk, ssd: bool) -> Result<&'d Model, Str
         ));
     }
     let capacity = u64::try_from(disk.capacity).unwrap_or_default();
+    let theirs = m.capacity_bytes();
     // Within 1%.
-    if m.capacity_bytes == 0 || capacity.abs_diff(m.capacity_bytes) > m.capacity_bytes / 100 {
+    if theirs == 0 || capacity.abs_diff(theirs) > theirs / 100 {
         return Err(format!(
             "Backblaze's {key} holds {}, and this disk {}.",
-            terabytes(m.capacity_bytes),
+            terabytes(theirs),
             terabytes(capacity)
         ));
     }
@@ -182,14 +183,14 @@ fn raw_bounds(k: u8) -> (i64, i64) {
 /// The bucket of a value and how drives of the model with values in it failed.
 #[expect(clippy::cast_precision_loss, reason = "a share")]
 fn bucket(
-    buckets: &[Bucket],
+    buckets: Buckets,
     k: u8,
     (low, high): (i64, i64),
     model: Option<&BackblazeRate>,
 ) -> BackblazeBucket {
     let total: u64 = buckets.iter().map(|b| u64::from(b.drive_days)).sum();
     let found = buckets.iter().find(|b| b.bucket == k);
-    let rate = found.and_then(bucket_rate);
+    let rate = found.as_ref().and_then(bucket_rate);
     BackblazeBucket {
         low,
         high,
@@ -229,8 +230,8 @@ fn measures(
     data: &Data,
     disk: &Disk,
     kind: Kind,
-    model: Option<&Stats>,
-    pool: &Stats,
+    model: Option<Stats>,
+    pool: Stats,
 ) -> Vec<BackblazeMeasure> {
     let raw = |id: u8| {
         disk.attributes
@@ -244,11 +245,9 @@ fn measures(
         let Some(value) = value else {
             continue;
         };
-        let from_model = model.and_then(|s| s.measures.get(i).copied().flatten().map(|c| (c, s)));
+        let from_model = model.and_then(|s| s.cells(i).map(|c| (c, s)));
         let pooled = from_model.is_none();
-        let Some((cells, overall)) =
-            from_model.or_else(|| pool.measures.get(i).copied().flatten().map(|c| (c, pool)))
-        else {
+        let Some((cells, overall)) = from_model.or_else(|| pool.cells(i).map(|c| (c, pool))) else {
             continue;
         };
         let r = decode::range(m.bounds, value);
@@ -292,22 +291,22 @@ fn measures(
 }
 
 /// How drives of the model with values like the disk's failed, per attribute.
-fn attributes(data: &Data, disk: &Disk, m: &Model) -> Vec<BackblazeAttribute> {
-    let model_rate = stats_rate(&m.stats);
+fn attributes(data: &Data, disk: &Disk, m: Model) -> Vec<BackblazeAttribute> {
+    let model_rate = stats_rate(m.stats());
     let mut out = Vec::new();
     for (&id, &(raw, value)) in &disk.attributes {
-        let Some(a) = m.attributes.iter().find(|a| a.id == id) else {
+        let Some(a) = m.attribute(id) else {
             continue;
         };
         let raw = raw.and_then(|r| u64::try_from(r).ok()).map(|r| {
             let k = u8::try_from(r.bit_width()).unwrap_or(u8::MAX);
-            bucket(a.raw, k, raw_bounds(k), model_rate.as_ref())
+            bucket(a.raw(), k, raw_bounds(k), model_rate.as_ref())
         });
         let normalized = value.and_then(|v| u64::try_from(v).ok()).map(|v| {
             let k = u8::try_from((v / 10).min(25)).unwrap_or(25);
             let low = i64::from(k) * 10;
             let high = if k == 25 { 253 } else { low + 9 };
-            bucket(a.normalized, k, (low, high), model_rate.as_ref())
+            bucket(a.normalized(), k, (low, high), model_rate.as_ref())
         });
         out.push(BackblazeAttribute {
             key: format!("ata.{id}"),
@@ -335,13 +334,13 @@ pub fn assess(data: &Data, disk: &Disk) -> Option<Backblaze> {
         seagate_hdd: model::seagate_hdd(&model::key(disk.model)),
         ssd,
     };
-    let pool = if ssd { &data.ssd } else { &data.hdd };
+    let pool = if ssd { data.ssd() } else { data.hdd() };
     let matched = matching(data, disk, ssd);
     let m = matched.as_ref().ok().copied();
     let year = service_year(kind, &disk.hours);
     let cohort = m.zip(year).and_then(|(m, year)| {
         let c = m
-            .cohorts
+            .cohorts()
             .iter()
             .find(|c| c.year != 0 && i32::from(c.year) == year)?;
         rate(
@@ -353,20 +352,20 @@ pub fn assess(data: &Data, disk: &Disk) -> Option<Backblaze> {
     Some(Backblaze {
         model: m.and_then(|m| {
             Some(BackblazeModel {
-                key: m.key.to_owned(),
-                names: m.names.iter().map(|n| (*n).to_owned()).collect(),
-                capacity: int(m.capacity_bytes),
-                rate: stats_rate(&m.stats)?,
-                first_day: m.stats.first_day.to_owned(),
-                last_day: m.stats.last_day.to_owned(),
+                key: m.key().to_owned(),
+                names: m.names().map(str::to_owned).collect(),
+                capacity: int(m.capacity_bytes()),
+                rate: stats_rate(m.stats())?,
+                first_day: m.first_day(),
+                last_day: m.last_day(),
             })
         }),
         pool: if ssd { "ssd" } else { "hdd" }.to_owned(),
         unmatched: matched.err(),
         service_year: year,
         cohort,
-        measures: measures(data, disk, kind, m.map(|m| &m.stats), pool),
-        before_failure: before(m.map_or(pool.before_failure, |m| m.stats.before_failure)),
+        measures: measures(data, disk, kind, m.map(Model::stats), pool),
+        before_failure: before(m.map_or(pool, Model::stats).before_failure()),
         before_failure_pooled: m.is_none(),
         attributes: m.map_or_default(|m| attributes(data, disk, m)),
         source: BackblazeSource {
@@ -383,157 +382,10 @@ pub fn assess(data: &Data, disk: &Disk) -> Option<Backblaze> {
 
 #[cfg(test)]
 mod tests {
-    use spindle_drive_stats::{Attribute, Cohort, Measure, Source};
-
     use super::*;
 
-    const COUNTS: &[u32] = &[0, 1, 8, 64, 512];
-    const NONE: Signs = Signs {
-        media: 0,
-        interface: 0,
-        mechanical: 0,
-        none: 0,
-    };
-    const BEFORE: Before = Before {
-        failures: 0,
-        no_smart: 0,
-        present: NONE,
-        with_history: 0,
-        rose: NONE,
-    };
-    const fn cell(drive_days: u32, failures: u32, drives: u32) -> Cell {
-        Cell {
-            drive_days,
-            failures,
-            drives,
-        }
-    }
-    const fn stats(
-        drive_days: u64,
-        failures: u64,
-        measures: &'static [Option<&'static [Cell]>],
-    ) -> Stats {
-        Stats {
-            drives: 1000,
-            drive_days,
-            failures,
-            first_day: "2021-01-01",
-            last_day: "2026-09-30",
-            measures,
-            before_failure: Before {
-                failures: 7,
-                present: Signs {
-                    media: 5,
-                    interface: 0,
-                    mechanical: 1,
-                    none: 1,
-                },
-                ..BEFORE
-            },
-        }
-    }
-
-    static DATA: Data = Data {
-        tag: "data-2026-q3",
-        source: Source {
-            name: "Backblaze Drive Stats",
-            url: "https://example.com",
-            attribution: "Data source",
-            terms: "Terms",
-            first_day: "2013-04-10",
-            last_day: "2026-09-30",
-        },
-        measures: &[
-            Measure {
-                name: "pending_sectors",
-                attributes: &[197],
-                group: Group::Media,
-                unit: "sectors",
-                bounds: COUNTS,
-            },
-            Measure {
-                name: "power_on_hours",
-                attributes: &[9, 240],
-                group: Group::Usage,
-                unit: "hours",
-                bounds: &[0, 8766, 17532],
-            },
-            Measure {
-                name: "crc_errors",
-                attributes: &[199],
-                group: Group::Interface,
-                unit: "errors",
-                bounds: COUNTS,
-            },
-        ],
-        hdd: stats(
-            10_000_000,
-            500,
-            &[
-                None,
-                None,
-                Some(&[cell(9_000_000, 300, 900), cell(1_000_000, 200, 100)]),
-            ],
-        ),
-        ssd: stats(1_000_000, 20, &[None, None, None]),
-        models: &[Model {
-            key: "MG08ACA16TE",
-            names: &["TOSHIBA MG08ACA16TE"],
-            ssd: false,
-            capacity_bytes: 16_000_900_661_248,
-            stats: stats(
-                3_650_000,
-                100,
-                &[
-                    Some(&[
-                        cell(3_600_000, 60, 990),
-                        cell(36_500, 20, 30),
-                        cell(10_000, 20, 10),
-                    ]),
-                    Some(&[
-                        cell(1_000_000, 10, 500),
-                        cell(2_000_000, 50, 800),
-                        cell(650_000, 40, 300),
-                    ]),
-                    None,
-                ],
-            ),
-            cohorts: &[
-                Cohort {
-                    year: 0,
-                    drives: 1,
-                    drive_days: 10,
-                    failures: 0,
-                },
-                Cohort {
-                    year: 2022,
-                    drives: 400,
-                    drive_days: 365_000,
-                    failures: 10,
-                },
-            ],
-            attributes: &[Attribute {
-                id: 197,
-                raw: &[
-                    Bucket {
-                        bucket: 0,
-                        drive_days: 3_600_000,
-                        failures: 60,
-                    },
-                    Bucket {
-                        bucket: 2,
-                        drive_days: 50_000,
-                        failures: 40,
-                    },
-                ],
-                normalized: &[Bucket {
-                    bucket: 10,
-                    drive_days: 3_650_000,
-                    failures: 100,
-                }],
-            }],
-        }],
-    };
+    /// Made-up figures (`spindle-drive-stats`' `fixture.json`).
+    use spindle_drive_stats::FIXTURE as DATA;
 
     /// 2026-01-01T00:00:00Z.
     const NOW: i64 = 1_767_225_600;
@@ -679,8 +531,9 @@ mod tests {
     #[test]
     fn the_embedded_data() {
         let m = super::DATA.model("MG08ACA16TE").unwrap();
-        assert_eq!(m.capacity_bytes, 16_000_900_661_248);
-        assert!(super::DATA.models.windows(2).all(|w| w[0].key < w[1].key));
+        assert_eq!(m.capacity_bytes(), 16_000_900_661_248);
+        let keys: Vec<&str> = super::DATA.models().map(Model::key).collect();
+        assert!(keys.windows(2).all(|w| w[0] < w[1]) && keys.len() > 100);
         assert!(super::DATA.tag.starts_with("data-"));
     }
 

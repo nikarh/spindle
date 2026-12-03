@@ -39,9 +39,11 @@ A workspace of four crates:
   - `migrations/` - SQLite migrations. After changing a migration or a `query!`, run `mise run db:prepare` and
     commit `.sqlx/`.
 - `crates/spindle-drive-stats` - Backblaze's drive statistics as static data: `build.rs` turns drive-failure-stats'
-  JSON (`data/`, ignored by git, from `mise run drive-stats`) into the types of `src/lib.rs`, after checking it
-  against `drive-stats.lock`. Only the lock and the pinned keys (`keys/`) are committed; `scripts/drive-stats.sh`
-  downloads and verifies, `mise run drive-stats:update [tag]` moves to another release.
+  JSON (`data/`, ignored by git, from `mise run drive-stats`) into the tables of `src/lib.rs` (`DATA`), after
+  checking it against `drive-stats.lock`, and `fixture.json`, made-up data for tests, into `FIXTURE`. The tables are
+  rows of numbers that refer to each other by index, read through views (`Model`, `Stats`, `Attribute`); keep
+  pointers and padding out of them. Only the lock, the fixture and the pinned keys (`keys/`) are committed;
+  `scripts/drive-stats.sh` downloads and verifies, `mise run drive-stats:update [tag]` moves to another release.
 - `web/` - the React UI. `web/src/api/generated/` is generated from `crates/spindle/src/api.rs` by
   `mise run bindings` (`cargo test` does it too); never edit it by hand.
 - `dist/` - the agent's systemd unit, sysusers and tmpfiles entries and package config, and the server's example

@@ -237,7 +237,7 @@ The server compiles in drive-failure-stats' JSON (about 850 KB), but the reposit
 using them: both signatures of `SHA512SUMS`, then every file against `SHA512SUMS` and against the lock. Anything that
 doesn't verify is refused. When the files are there and match the lock, it does nothing. The build
 (`crates/spindle-drive-stats/build.rs`) checks the JSON against the lock again and fails, naming the task, when it is
-missing or another file; it turns the JSON into static Rust, so nothing is parsed at run time.
+missing or another file; it turns the JSON into static tables of numbers, so nothing is parsed at run time.
 
 `mise run drive-stats:update [tag]` moves to another release (by default the newest) and rewrites the lock. The
 **Drive statistics** workflow runs it every week and opens a pull request when there is a newer one. A data update is

@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "source": {
+    "name": "Backblaze Drive Stats",
+    "url": "https://example.com",
+    "attribution": "Data source",
+    "terms": "Terms",
+    "first_day": "2013-04-10",
+    "last_day": "2026-09-30",
+    "days": 4922,
+    "archives": []
+  },
+  "measures": {
+    "crc_errors": { "attributes": [199], "group": "interface", "unit": "errors", "bounds": [0, 1, 8, 64, 512] },
+    "pending_sectors": { "attributes": [197], "group": "media", "unit": "sectors", "bounds": [0, 1, 8, 64, 512] },
+    "power_on_hours": { "attributes": [9, 240], "group": "usage", "unit": "hours", "bounds": [0, 8766, 17532] }
+  },
+  "pooled": {
+    "hdd": {
+      "drives": 1000, "drive_days": 10000000, "failures": 500,
+      "first_day": "2021-01-01", "last_day": "2026-09-30",
+      "measures": {
+        "crc_errors": [[9000000, 300, 900], [1000000, 200, 100], [0, 0, 0], [0, 0, 0], [0, 0, 0]]
+      },
+      "before_failure": {
+        "failures": 7, "no_smart": 0,
+        "present": { "media": 5, "interface": 0, "mechanical": 1, "none": 1 },
+        "with_history": 0,
+        "rose": { "media": 0, "interface": 0, "mechanical": 0, "none": 0 }
+      }
+    },
+    "ssd": {
+      "drives": 1000, "drive_days": 1000000, "failures": 20,
+      "first_day": "2021-01-01", "last_day": "2026-09-30",
+      "measures": {},
+      "before_failure": {
+        "failures": 7, "no_smart": 0,
+        "present": { "media": 5, "interface": 0, "mechanical": 1, "none": 1 },
+        "with_history": 0,
+        "rose": { "media": 0, "interface": 0, "mechanical": 0, "none": 0 }
+      }
+    }
+  },
+  "models": {
+    "MG08ACA16TE": {
+      "names": ["TOSHIBA MG08ACA16TE"],
+      "ssd": false,
+      "capacity_bytes": 16000900661248,
+      "drives": 1000, "drive_days": 3650000, "failures": 100,
+      "first_day": "2021-01-01", "last_day": "2026-09-30",
+      "measures": {
+        "pending_sectors": [[3600000, 60, 990], [36500, 20, 30], [10000, 20, 10], [0, 0, 0], [0, 0, 0]],
+        "power_on_hours": [[1000000, 10, 500], [2000000, 50, 800], [650000, 40, 300]]
+      },
+      "before_failure": {
+        "failures": 7, "no_smart": 0,
+        "present": { "media": 5, "interface": 0, "mechanical": 1, "none": 1 },
+        "with_history": 0,
+        "rose": { "media": 0, "interface": 0, "mechanical": 0, "none": 0 }
+      },
+      "cohorts": { "2022": [400, 365000, 10], "unknown": [1, 10, 0] },
+      "attributes": {
+        "197": {
+          "raw": [[0, 3600000, 60], [2, 50000, 40]],
+          "normalized": [[10, 3650000, 100]]
+        }
+      }
+    }
+  }
+}

@@ -41,13 +41,16 @@ fn lock(path: &Path) -> (String, String) {
     }
 }
 
-/// Checks the downloaded JSON against the lock and writes it out as static Rust.
+/// Checks the downloaded JSON against the lock and writes it out as static Rust, with the made-up data of
+/// `fixture.json` for tests.
 fn drive_stats() {
     let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default());
     let lock_path = root.join("drive-stats.lock");
     let json_path = root.join("data").join(DRIVE_STATS);
+    let fixture_path = root.join("fixture.json");
     println!("cargo::rerun-if-changed={}", lock_path.display());
     println!("cargo::rerun-if-changed={}", json_path.display());
+    println!("cargo::rerun-if-changed={}", fixture_path.display());
     let (tag, want) = lock(&lock_path);
     let Ok(bytes) = std::fs::read(&json_path) else {
         fail(&format!(
@@ -67,9 +70,15 @@ fn drive_stats() {
             json_path.display()
         ));
     }
-    let json: Value = serde_json::from_slice(&bytes)
-        .unwrap_or_else(|e| fail(&format!("{}: {e}", json_path.display())));
-    let out = Generator::new(&json).data(&tag);
+    let parse = |path: &Path, bytes: &[u8]| -> Value {
+        serde_json::from_slice(bytes).unwrap_or_else(|e| fail(&format!("{}: {e}", path.display())))
+    };
+    let json = parse(&json_path, &bytes);
+    let fixture = std::fs::read(&fixture_path)
+        .unwrap_or_else(|e| fail(&format!("reading {}: {e}", fixture_path.display())));
+    let fixture = parse(&fixture_path, &fixture);
+    let mut out = Generator::new(&json).data("DATA", &tag);
+    out.push_str(&Generator::new(&fixture).data("FIXTURE", "fixture"));
     let target =
         PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_default()).join("drive_stats.rs");
     if let Err(e) = std::fs::write(&target, out) {
@@ -77,12 +86,23 @@ fn drive_stats() {
     }
 }
 
-/// Writes the JSON as an expression of `src/lib.rs`' types.
+/// Writes the JSON as the tables of `src/lib.rs`.
 struct Generator<'a> {
     json: &'a Value,
     /// The measures' names, in the JSON's (and the generated table's) order.
     measures: Vec<&'a str>,
-    out: String,
+    /// Every table but the models, as it is filled.
+    text: String,
+    text_ends: Vec<u32>,
+    cells: String,
+    cells_len: u32,
+    cohorts: String,
+    cohorts_len: u32,
+    attributes: String,
+    attributes_len: u32,
+    bucket_keys: Vec<u8>,
+    bucket_days: Vec<u32>,
+    bucket_failures: Vec<u16>,
 }
 
 fn at<'a>(json: &'a Value, path: &[&str]) -> &'a Value {
@@ -90,25 +110,21 @@ fn at<'a>(json: &'a Value, path: &[&str]) -> &'a Value {
         .fold(json, |json, key| json.get(key).unwrap_or(&Value::Null))
 }
 
-fn int(json: &Value, path: &[&str]) -> u64 {
-    at(json, path).as_u64().unwrap_or_else(|| {
-        fail(&format!(
-            "{DRIVE_STATS}: {} is not a number",
-            path.join(".")
-        ))
-    })
-}
-
-/// A count that must fit the generated tables' `u32`.
-fn small(value: &Value, what: &str) -> u32 {
+/// A number that must fit the type of its column in `src/lib.rs`.
+fn fit<T: TryFrom<u64>>(value: &Value, what: &str) -> T {
     value
         .as_u64()
-        .and_then(|v| u32::try_from(v).ok())
+        .and_then(|v| T::try_from(v).ok())
         .unwrap_or_else(|| {
             fail(&format!(
-                "{DRIVE_STATS}: {what} is {value}, which doesn't fit a u32: widen src/lib.rs"
+                "{DRIVE_STATS}: {what} is {value}, which doesn't fit a {}: widen src/lib.rs",
+                std::any::type_name::<T>()
             ))
         })
+}
+
+fn int(json: &Value, path: &[&str]) -> u64 {
+    fit(at(json, path), &path.join("."))
 }
 
 fn text<'a>(json: &'a Value, path: &[&str]) -> &'a str {
@@ -118,6 +134,27 @@ fn text<'a>(json: &'a Value, path: &[&str]) -> &'a str {
             path.join(".")
         ))
     })
+}
+
+/// `YYYY-MM-DD` as the number `YYYYMMDD`; empty as 0.
+fn day(json: &Value, path: &[&str]) -> u32 {
+    let d = at(json, path).as_str().unwrap_or_default();
+    if d.is_empty() {
+        return 0;
+    }
+    let bytes = d.as_bytes();
+    let well_formed = bytes.len() == 10
+        && bytes.iter().enumerate().all(|(i, b)| match i {
+            4 | 7 => *b == b'-',
+            _ => b.is_ascii_digit(),
+        });
+    match d.replace('-', "").parse() {
+        Ok(n) if well_formed => n,
+        _ => fail(&format!(
+            "{DRIVE_STATS}: {} is {d:?}, not YYYY-MM-DD",
+            path.join(".")
+        )),
+    }
 }
 
 fn array<'a>(value: &'a Value, what: &str) -> &'a [Value] {
@@ -133,6 +170,16 @@ fn object<'a>(value: &'a Value, what: &str) -> &'a serde_json::Map<String, Value
         .unwrap_or_else(|| fail(&format!("{DRIVE_STATS}: {what} is not an object")))
 }
 
+/// A list of numbers as a Rust slice expression.
+fn slice<T: std::fmt::Display>(values: &[T]) -> String {
+    let mut out = String::from("&[");
+    for v in values {
+        let _ = write!(out, "{v},");
+    }
+    out.push(']');
+    out
+}
+
 impl<'a> Generator<'a> {
     fn new(json: &'a Value) -> Self {
         let format = int(json, &["format"]);
@@ -141,22 +188,47 @@ impl<'a> Generator<'a> {
                 "{DRIVE_STATS} is of format {format}, and this code reads format 1 (src/lib.rs)"
             ));
         }
-        let measures = object(at(json, &["measures"]), "measures")
+        let measures: Vec<&str> = object(at(json, &["measures"]), "measures")
             .keys()
             .map(String::as_str)
             .collect();
+        if measures.len() > 32 {
+            fail(&format!(
+                "{DRIVE_STATS} has {} measures, more than StatsRow::measures holds: widen src/lib.rs",
+                measures.len()
+            ));
+        }
         Self {
             json,
             measures,
-            out: String::new(),
+            text: String::new(),
+            text_ends: vec![0],
+            cells: String::new(),
+            cells_len: 0,
+            cohorts: String::new(),
+            cohorts_len: 0,
+            attributes: String::new(),
+            attributes_len: 0,
+            bucket_keys: Vec::new(),
+            bucket_days: Vec::new(),
+            bucket_failures: Vec::new(),
         }
     }
 
-    fn data(mut self, tag: &str) -> String {
+    /// Adds a string to the strings and returns its index.
+    fn string(&mut self, s: &str) -> usize {
+        self.text.push_str(s);
+        let end =
+            u32::try_from(self.text.len()).unwrap_or_else(|_| fail("the strings are too long"));
+        self.text_ends.push(end);
+        self.text_ends.len() - 2
+    }
+
+    /// `pub static {name}: Data = …;`.
+    fn data(mut self, name: &str, tag: &str) -> String {
         let json = self.json;
-        let _ = write!(
-            self.out,
-            "pub static DATA: Data = Data {{ tag: {tag:?}, source: Source {{ name: {:?}, url: {:?}, \
+        let mut out = format!(
+            "pub static {name}: Data = Data {{ tag: {tag:?}, source: Source {{ name: {:?}, url: {:?}, \
              attribution: {:?}, terms: {:?}, first_day: {:?}, last_day: {:?} }}, measures: &[",
             text(json, &["source", "name"]),
             text(json, &["source", "url"]),
@@ -165,7 +237,7 @@ impl<'a> Generator<'a> {
             text(json, &["source", "first_day"]),
             text(json, &["source", "last_day"]),
         );
-        for name in self.measures.clone() {
+        for &name in &self.measures {
             let m = at(json, &["measures", name]);
             let group = match text(m, &["group"]) {
                 "media" => "Media",
@@ -186,66 +258,78 @@ impl<'a> Generator<'a> {
                     .collect()
             };
             let _ = write!(
-                self.out,
-                "Measure {{ name: {name:?}, attributes: &{:?}, group: Group::{group}, unit: {:?}, bounds: &{:?} }},",
-                numbers("attributes"),
+                out,
+                "Measure {{ name: {name:?}, attributes: {}, group: Group::{group}, unit: {:?}, bounds: {} }},",
+                slice(&numbers("attributes")),
                 text(m, &["unit"]),
-                numbers("bounds"),
+                slice(&numbers("bounds")),
             );
         }
-        self.out.push_str("], hdd: ");
-        self.stats(at(json, &["pooled", "hdd"]));
-        self.out.push_str(", ssd: ");
-        self.stats(at(json, &["pooled", "ssd"]));
-        self.out.push_str(", models: &[\n");
+        let hdd = self.stats(at(json, &["pooled", "hdd"]), "pooled.hdd");
+        let ssd = self.stats(at(json, &["pooled", "ssd"]), "pooled.ssd");
         // BTreeMap order: sorted by key, as Data::model's binary search needs.
         let models = object(at(json, &["models"]), "models");
         let mut keys: Vec<&String> = models.keys().collect();
         keys.sort();
+        let mut rows = String::new();
         for key in keys {
             let m = models.get(key).unwrap_or(&Value::Null);
-            self.model(key, m);
+            let row = self.model(key, m);
+            rows.push_str(&row);
         }
-        self.out.push_str("] };\n");
-        self.out
+        let _ = write!(
+            out,
+            "], tables: Tables {{ text: {:?}, text_ends: {}, models: &[\n{rows}], hdd: {hdd}, ssd: {ssd}, \
+             cells: &[{}], cohorts: &[{}], attributes: &[{}], bucket_keys: {}, bucket_days: {}, \
+             bucket_failures: {} }} }};\n",
+            self.text,
+            slice(&self.text_ends),
+            self.cells,
+            self.cohorts,
+            self.attributes,
+            slice(&self.bucket_keys),
+            slice(&self.bucket_days),
+            slice(&self.bucket_failures),
+        );
+        out
     }
 
-    fn stats(&mut self, s: &Value) {
-        let day = |key: &str| at(s, &[key]).as_str().unwrap_or_default().to_owned();
-        let _ = write!(
-            self.out,
-            "Stats {{ drives: {}, drive_days: {}, failures: {}, first_day: {:?}, last_day: {:?}, measures: &[",
-            at(s, &["drives"]).as_u64().unwrap_or_default(),
-            at(s, &["drive_days"]).as_u64().unwrap_or_default(),
-            at(s, &["failures"]).as_u64().unwrap_or_default(),
-            day("first_day"),
-            day("last_day"),
-        );
-        for name in self.measures.clone() {
+    /// A `StatsRow`, its cells added to the table.
+    fn stats(&mut self, s: &Value, what: &str) -> String {
+        let mut mask = 0u32;
+        let first_cell = self.cells_len;
+        for (i, name) in self.measures.clone().into_iter().enumerate() {
             let cells = at(s, &["measures", name]);
             if cells.is_null() {
-                self.out.push_str("None,");
                 continue;
             }
-            self.out.push_str("Some(&[");
-            for cell in array(cells, name) {
+            let ranges = array(at(self.json, &["measures", name, "bounds"]), name).len();
+            let cells = array(cells, name);
+            if cells.len() != ranges {
+                fail(&format!(
+                    "{DRIVE_STATS}: {what}'s {name} has {} cells, and the measure {ranges} ranges",
+                    cells.len()
+                ));
+            }
+            mask |= 1 << i;
+            for cell in cells {
                 let [days, failures, drives] = array(cell, name) else {
                     fail(&format!(
                         "{DRIVE_STATS}: a cell of {name} is not [drive days, failures, drives]"
                     ));
                 };
                 let _ = write!(
-                    self.out,
+                    self.cells,
                     "c({},{},{}),",
-                    small(days, name),
-                    small(failures, name),
-                    small(drives, name)
+                    fit::<u32>(days, name),
+                    fit::<u32>(failures, name),
+                    fit::<u32>(drives, name)
                 );
+                self.cells_len += 1;
             }
-            self.out.push_str("]),");
         }
         let b = at(s, &["before_failure"]);
-        let n = |path: &[&str]| small(at(b, path), "before_failure");
+        let n = |path: &[&str]| fit::<u32>(at(b, path), "before_failure");
         let signs = |group: &str| {
             format!(
                 "s({},{},{},{})",
@@ -255,30 +339,32 @@ impl<'a> Generator<'a> {
                 n(&[group, "none"])
             )
         };
-        let _ = write!(
-            self.out,
-            "], before_failure: Before {{ failures: {}, no_smart: {}, present: {}, with_history: {}, rose: {} }} }}",
+        format!(
+            "StatsRow {{ drives: {}, drive_days: {}, failures: {}, before_failure: Before {{ failures: {}, \
+             no_smart: {}, present: {}, with_history: {}, rose: {} }}, measures: {mask}, cells: {first_cell} }}",
+            int(s, &["drives"]),
+            int(s, &["drive_days"]),
+            int(s, &["failures"]),
             n(&["failures"]),
             n(&["no_smart"]),
             signs("present"),
             n(&["with_history"]),
             signs("rose"),
-        );
+        )
     }
 
-    fn model(&mut self, key: &str, m: &Value) {
-        let names: Vec<&str> = array(at(m, &["names"]), key)
-            .iter()
-            .filter_map(Value::as_str)
-            .collect();
-        let _ = write!(
-            self.out,
-            "Model {{ key: {key:?}, names: &{names:?}, ssd: {}, capacity_bytes: {}, stats: ",
-            at(m, &["ssd"]).as_bool().unwrap_or_default(),
-            int(m, &["capacity_bytes"]),
-        );
-        self.stats(m);
-        self.out.push_str(", cohorts: &[");
+    /// A `ModelRow`, its strings, cells, cohorts, attributes and buckets added to the tables.
+    fn model(&mut self, key: &str, m: &Value) -> String {
+        let text = self.string(key);
+        let names = array(at(m, &["names"]), key);
+        for name in names {
+            let name = name.as_str().unwrap_or_else(|| {
+                fail(&format!("{DRIVE_STATS}: a name of {key} is not a string"))
+            });
+            self.string(name);
+        }
+        let stats = self.stats(m, key);
+        let first_cohort = self.cohorts_len;
         for (year, c) in object(at(m, &["cohorts"]), key) {
             let year: u16 = if year == "unknown" {
                 0
@@ -293,14 +379,15 @@ impl<'a> Generator<'a> {
                 ));
             };
             let _ = write!(
-                self.out,
+                self.cohorts,
                 "y({year},{},{},{}),",
-                small(drives, key),
-                small(days, key),
-                small(failures, key)
+                fit::<u32>(drives, key),
+                fit::<u32>(days, key),
+                fit::<u32>(failures, key)
             );
+            self.cohorts_len += 1;
         }
-        self.out.push_str("], attributes: &[");
+        let first_attribute = self.attributes_len;
         let attributes = object(at(m, &["attributes"]), key);
         let mut ids: Vec<u8> = attributes
             .keys()
@@ -313,27 +400,49 @@ impl<'a> Generator<'a> {
         ids.sort_unstable();
         for id in ids {
             let attribute = attributes.get(&id.to_string()).unwrap_or(&Value::Null);
-            let _ = write!(self.out, "a({id},");
-            for (i, kind) in ["raw", "normalized"].into_iter().enumerate() {
-                self.out.push_str(if i == 0 { "&[" } else { ",&[" });
-                for bucket in array(at(attribute, &[kind]), key) {
+            let first =
+                u32::try_from(self.bucket_keys.len()).unwrap_or_else(|_| fail("too many buckets"));
+            let mut lens = [0u8; 2];
+            for (kind, len) in ["raw", "normalized"].into_iter().zip(&mut lens) {
+                let buckets = array(at(attribute, &[kind]), key);
+                *len = u8::try_from(buckets.len()).unwrap_or_else(|_| {
+                    fail(&format!(
+                        "{DRIVE_STATS}: {key}'s attribute {id} has too many buckets"
+                    ))
+                });
+                for bucket in buckets {
                     let [bucket, days, failures] = array(bucket, key) else {
                         fail(&format!(
                             "{DRIVE_STATS}: a bucket of {key}'s attribute {id} is not [bucket, drive days, failures]"
                         ));
                     };
-                    let _ = write!(
-                        self.out,
-                        "b({},{},{}),",
-                        small(bucket, key),
-                        small(days, key),
-                        small(failures, key)
-                    );
+                    let what = format!("a bucket of {key}'s attribute {id}");
+                    self.bucket_keys.push(fit(bucket, &what));
+                    self.bucket_days.push(fit(days, &what));
+                    self.bucket_failures.push(fit(failures, &what));
                 }
-                self.out.push(']');
             }
-            self.out.push_str("),");
+            let [raw, normalized] = lens;
+            let _ = write!(self.attributes, "a({first},{id},{raw},{normalized}),");
+            self.attributes_len += 1;
         }
-        self.out.push_str("] },\n");
+        let len = |n: u32, what: &str| {
+            u16::try_from(n)
+                .unwrap_or_else(|_| fail(&format!("{DRIVE_STATS}: {key} has too many {what}")))
+        };
+        format!(
+            "ModelRow {{ text: {}, names: {}, ssd: {}, capacity_bytes: {}, first_day: {}, last_day: {}, \
+             stats: {stats}, cohorts: {first_cohort}, cohorts_len: {}, attributes: {first_attribute}, \
+             attributes_len: {} }},\n",
+            u16::try_from(text).unwrap_or_else(|_| fail("too many strings")),
+            u8::try_from(names.len())
+                .unwrap_or_else(|_| fail(&format!("{key} has too many names"))),
+            at(m, &["ssd"]).as_bool().unwrap_or_default(),
+            int(m, &["capacity_bytes"]),
+            day(m, &["first_day"]),
+            day(m, &["last_day"]),
+            len(self.cohorts_len - first_cohort, "cohorts"),
+            len(self.attributes_len - first_attribute, "attributes"),
+        )
     }
 }
