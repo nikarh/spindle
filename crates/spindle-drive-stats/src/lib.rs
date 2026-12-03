@@ -100,6 +100,9 @@ struct Tables {
     /// Every hard disk and every SSD.
     hdd: StatsRow,
     ssd: StatsRow,
+    /// Per reported measure of each [`StatsRow`], one after the other: bit `r` is set when range `r` has a cell
+    /// (a range no drive was in has none).
+    ranges: &'static [u16],
     /// The cells of each [`StatsRow`]'s measures, one run of a measure's ranges after the other.
     cells: &'static [Cell],
     /// The models' cohorts, a run per model.
@@ -133,8 +136,10 @@ struct StatsRow {
     drive_days: u64,
     failures: u64,
     before_failure: Before,
-    /// Bit `i`: measure `i` was reported, and has a run of cells.
+    /// Bit `i`: measure `i` was reported, and has an entry in `ranges`.
     measures: u32,
+    /// The first measure's entry in `ranges`.
+    ranges: u32,
     /// The first cell of the first measure's run.
     cells: u32,
 }
@@ -377,24 +382,68 @@ impl<'a> Stats<'a> {
         self.row.before_failure
     }
 
-    /// Measure `i`'s cells (as [`Data::measures`]), one per range; `None` when it was never reported.
+    /// Measure `i`'s cells (as [`Data::measures`]); `None` when it was never reported.
     #[must_use]
-    pub fn cells(self, i: usize) -> Option<&'a [Cell]> {
+    pub fn cells(self, i: usize) -> Option<Cells<'a>> {
         let mask = self.row.measures;
         if i >= 32 || mask & (1 << i) == 0 {
             return None;
         }
-        let ranges = |m: &Measure| m.bounds.len();
-        let measures = self.data.measures;
-        let before: usize = (0..i)
-            .filter(|j| mask & (1 << j) != 0)
-            .filter_map(|j| measures.get(j))
-            .map(ranges)
-            .sum();
-        let start = u32::try_from(before)
-            .ok()
-            .and_then(|b| self.row.cells.checked_add(b))?;
-        Some(run(self.data.tables.cells, start, ranges(measures.get(i)?)))
+        let reported = index((mask & ((1 << i) - 1)).count_ones());
+        let tables = &self.data.tables;
+        let masks = run(tables.ranges, self.row.ranges, reported + 1);
+        let (&ranges, earlier) = masks.split_last()?;
+        let start = earlier
+            .iter()
+            .try_fold(self.row.cells, |at, m| at.checked_add(m.count_ones()))?;
+        Some(Cells {
+            stored: run(tables.cells, start, index(ranges.count_ones())),
+            ranges,
+            len: self.data.measures.get(i)?.bounds.len(),
+        })
+    }
+}
+
+/// A measure's cells, one per range.
+#[derive(Clone, Copy)]
+pub struct Cells<'a> {
+    /// Those of the ranges in `ranges`.
+    stored: &'a [Cell],
+    /// Bit `r`: range `r` has a stored cell; the others' are zeros.
+    ranges: u16,
+    len: usize,
+}
+
+impl<'a> Cells<'a> {
+    #[must_use]
+    pub fn len(self) -> usize {
+        self.len
+    }
+
+    #[must_use]
+    pub fn is_empty(self) -> bool {
+        self.len == 0
+    }
+
+    /// Range `r`'s cell; `None` past the last range.
+    #[must_use]
+    pub fn get(self, r: usize) -> Option<Cell> {
+        if r >= self.len {
+            return None;
+        }
+        if r >= 16 || self.ranges & (1 << r) == 0 {
+            return Some(Cell {
+                drive_days: 0,
+                failures: 0,
+                drives: 0,
+            });
+        }
+        let below = (self.ranges & ((1 << r) - 1)).count_ones();
+        self.stored.get(index(below)).copied()
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = Cell> + 'a {
+        (0..self.len).filter_map(move |r| self.get(r))
     }
 }
 
@@ -507,7 +556,8 @@ mod tests {
                     })
                     .collect()
             });
-            assert_eq!(s.cells(i).map(<[Cell]>::to_vec), want, "{}", m.name);
+            let got = s.cells(i).map(|c| c.iter().collect::<Vec<_>>());
+            assert_eq!(got, want, "{}", m.name);
         }
     }
 

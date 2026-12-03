@@ -251,7 +251,7 @@ fn measures(
             continue;
         };
         let r = decode::range(m.bounds, value);
-        let cell_rate = |cell: Option<&Cell>| {
+        let cell_rate = |cell: Option<Cell>| {
             cell.and_then(|c| {
                 rate(
                     Some(c.drives.into()),
@@ -264,7 +264,7 @@ fn measures(
         // Error counts are compared with drives at zero, the rest with all drives.
         let zero = m.group != Group::Usage && m.bounds.get(1) == Some(&1);
         let reference = if zero {
-            cell_rate(cells.first())
+            cell_rate(cells.get(0))
         } else {
             stats_rate(overall)
         };

@@ -94,6 +94,7 @@ struct Generator<'a> {
     /// Every table but the models, as it is filled.
     text: String,
     text_ends: Vec<u32>,
+    ranges: Vec<u16>,
     cells: String,
     cells_len: u32,
     cohorts: String,
@@ -203,6 +204,7 @@ impl<'a> Generator<'a> {
             measures,
             text: String::new(),
             text_ends: vec![0],
+            ranges: Vec::new(),
             cells: String::new(),
             cells_len: 0,
             cohorts: String::new(),
@@ -280,10 +282,11 @@ impl<'a> Generator<'a> {
         let _ = write!(
             out,
             "], tables: Tables {{ text: {:?}, text_ends: {}, models: &[\n{rows}], hdd: {hdd}, ssd: {ssd}, \
-             cells: &[{}], cohorts: &[{}], attributes: &[{}], bucket_keys: {}, bucket_days: {}, \
+             ranges: {}, cells: &[{}], cohorts: &[{}], attributes: &[{}], bucket_keys: {}, bucket_days: {}, \
              bucket_failures: {} }} }};\n",
             self.text,
             slice(&self.text_ends),
+            slice(&self.ranges),
             self.cells,
             self.cohorts,
             self.attributes,
@@ -297,6 +300,8 @@ impl<'a> Generator<'a> {
     /// A `StatsRow`, its cells added to the table.
     fn stats(&mut self, s: &Value, what: &str) -> String {
         let mut mask = 0u32;
+        let first_ranges =
+            u32::try_from(self.ranges.len()).unwrap_or_else(|_| fail("too many measures"));
         let first_cell = self.cells_len;
         for (i, name) in self.measures.clone().into_iter().enumerate() {
             let cells = at(s, &["measures", name]);
@@ -311,13 +316,27 @@ impl<'a> Generator<'a> {
                     cells.len()
                 ));
             }
+            if ranges > 16 {
+                fail(&format!(
+                    "{DRIVE_STATS}: {name} has {ranges} ranges, more than a mask of StatsRow::ranges holds: widen src/lib.rs"
+                ));
+            }
             mask |= 1 << i;
-            for cell in cells {
+            let mut stored = 0u16;
+            for (r, cell) in cells.iter().enumerate() {
                 let [days, failures, drives] = array(cell, name) else {
                     fail(&format!(
                         "{DRIVE_STATS}: a cell of {name} is not [drive days, failures, drives]"
                     ));
                 };
+                // A range no drive was in reads as zeros without a cell.
+                if [days, failures, drives]
+                    .iter()
+                    .all(|v| v.as_u64() == Some(0))
+                {
+                    continue;
+                }
+                stored |= 1 << r;
                 let _ = write!(
                     self.cells,
                     "c({},{},{}),",
@@ -327,6 +346,7 @@ impl<'a> Generator<'a> {
                 );
                 self.cells_len += 1;
             }
+            self.ranges.push(stored);
         }
         let b = at(s, &["before_failure"]);
         let n = |path: &[&str]| fit::<u32>(at(b, path), "before_failure");
@@ -341,7 +361,7 @@ impl<'a> Generator<'a> {
         };
         format!(
             "StatsRow {{ drives: {}, drive_days: {}, failures: {}, before_failure: Before {{ failures: {}, \
-             no_smart: {}, present: {}, with_history: {}, rose: {} }}, measures: {mask}, cells: {first_cell} }}",
+             no_smart: {}, present: {}, with_history: {}, rose: {} }}, measures: {mask}, ranges: {first_ranges}, cells: {first_cell} }}",
             int(s, &["drives"]),
             int(s, &["drive_days"]),
             int(s, &["failures"]),
