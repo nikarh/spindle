@@ -301,6 +301,8 @@ pub struct DeviceSummary {
     /// The self-test running now, if any.
     pub test: Option<SelfTest>,
     pub acknowledged: Option<Acknowledgement>,
+    /// Acknowledging would quiet or soften a finding: otherwise there is nothing to acknowledge.
+    pub acknowledgeable: bool,
 }
 
 #[derive(Debug, Serialize, Clone)]

@@ -352,7 +352,7 @@ async fn build_device(
         ),
     };
     let acknowledged = acks.first().map(|a| a.ts);
-    let mut findings = health::evaluate(&Input {
+    let mut input = Input {
         now: ts,
         recent: i64::try_from(app.config.health.recent.as_secs()).unwrap_or(i64::MAX),
         passed,
@@ -363,7 +363,11 @@ async fn build_device(
         rotational: row.rotation.unwrap_or_default() > 0,
         read_error: read_error.as_deref(),
         missing_since: disk.is_none().then_some(row.last_seen),
-    });
+    };
+    let mut findings = health::evaluate(&input);
+    // Acknowledging changes something only if a finding goes quiet or becomes milder with it.
+    input.acknowledged = Some(ts);
+    let mut acknowledgeable = health::evaluate(&input) != findings;
     // Scrub errors on this disk, from its filesystems' latest scrubs.
     for fs in filesystems {
         let Some(scrub) = &fs.checked else { continue };
@@ -372,6 +376,7 @@ async fn build_device(
                 continue;
             };
             if errors.total() > 0 && acknowledged.is_none_or(|a| a < scrub.started_at) {
+                acknowledgeable = true;
                 findings.push(Finding {
                     level: if errors.uncorrectable_errors > 0 {
                         Level::Failing
@@ -432,6 +437,7 @@ async fn build_device(
             .collect(),
         test: running,
         acknowledged: acks.into_iter().next(),
+        acknowledgeable,
     };
     Ok(Built {
         summary,

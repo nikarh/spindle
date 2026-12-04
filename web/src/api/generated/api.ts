@@ -292,7 +292,11 @@ state: string, temperature: number | null, powerOnHours: number | null, level: L
 /**
  * The self-test running now, if any.
  */
-test: SelfTest | null, acknowledged: Acknowledgement | null, };
+test: SelfTest | null, acknowledged: Acknowledgement | null, 
+/**
+ * Acknowledging would quiet or soften a finding: otherwise there is nothing to acknowledge.
+ */
+acknowledgeable: boolean, };
 
 /**
  * Which of a SMART attribute's numbers to chart and compare: the vendor's raw value means little for some.

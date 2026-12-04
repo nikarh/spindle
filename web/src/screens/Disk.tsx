@@ -349,17 +349,19 @@ function Actions({ detail }: { detail: DeviceDetail }) {
   return (
     <>
       <div className={classes.actions}>
-        <Button
-          size="xs"
-          variant={d.level === 'ok' ? 'default' : 'light'}
-          color="oxide"
-          leftSection={<IconCheck size={14} />}
-          onClick={() => {
-            setAcknowledging(true)
-          }}
-        >
-          Acknowledge
-        </Button>
+        {d.acknowledgeable && (
+          <Button
+            size="xs"
+            variant="light"
+            color="oxide"
+            leftSection={<IconCheck size={14} />}
+            onClick={() => {
+              setAcknowledging(true)
+            }}
+          >
+            Acknowledge
+          </Button>
+        )}
         {d.test === null ? (
           (['short', 'long'] as const).map((kind) => (
             <Button
