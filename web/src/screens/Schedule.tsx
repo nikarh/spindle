@@ -5,16 +5,17 @@ import {
   IconPlayerStop,
   IconX,
 } from '@tabler/icons-react'
+import type { ReactNode } from 'react'
 
 import type { Finding, LastRun, Planned } from '../api/generated/api'
 import { useOverview } from '../api/hooks'
 import { Info } from '../components/Info'
 import { Findings } from '../components/Status'
-import { Failed, Loading, Section, Table } from '../components/ui'
+import { Failed, Loading, Row, RowLine, Rows, Section, Table } from '../components/ui'
 import { dateTime, hoursWindow, relative, span } from '../lib/format'
 import { diskHref, filesystemHref } from '../lib/router'
 import { useNow } from '../lib/useNow'
-import { plannedWhen, taskLabel } from '../lib/tasks'
+import { plannedShort, plannedWhen, taskLabel } from '../lib/tasks'
 import { RunningNow } from './Running'
 import classes from './screens.module.css'
 
@@ -56,6 +57,74 @@ function LastRunCell({ run, now }: { run: LastRun | null; now: number }) {
 
 function subjectOf(p: Planned, names: Map<number, string>): string {
   return p.deviceId === null ? p.subject : (names.get(p.deviceId) ?? p.subject)
+}
+
+function linkOf(p: Planned): string | undefined {
+  if (p.deviceId !== null) return diskHref(p.deviceId)
+  if (p.filesystemId !== null) return filesystemHref(p.filesystemId)
+  return undefined
+}
+
+/** A planned task on a phone: what on which disk and when it runs on the top line, then (`full`) how its latest run
+ * went, how often and in which hours; the whole row opens the disk or filesystem. */
+export function PlannedRow({
+  p,
+  names,
+  now,
+  full,
+}: {
+  p: Planned
+  names: Map<number, string>
+  now: number
+  full: boolean
+}) {
+  const { when, why } = plannedShort(p, now)
+  const run = p.lastRun
+  const failed = run?.outcome === 'failed'
+  const Icon = run === null ? null : OUTCOMES[run.outcome].icon
+  const at = run === null ? 0 : run.outcome === 'running' ? run.at : (run.finishedAt ?? run.at)
+  // How the latest run went; not repeated while it runs (the top line says so).
+  let last: ReactNode = 'Never ran · '
+  if (run !== null && Icon !== null)
+    last =
+      p.running && run.outcome === 'running' ? null : (
+        <>
+          <span className={classes.outcome} data-outcome={run.outcome}>
+            Last run
+            <Icon size={14} stroke={2.2} aria-hidden />
+            <span className={classes.outcomeWord}>{outcomeWord(run)}</span>
+            <span className={classes.outcomeWhen}>{relative(at, now)}</span>
+          </span>
+          {' · '}
+        </>
+      )
+  return (
+    <Row
+      href={linkOf(p)}
+      tone={failed ? 'failing' : undefined}
+      marked={failed}
+      title={
+        <>
+          {taskLabel(p.task)} <span className="mono">{subjectOf(p, names)}</span>
+        </>
+      }
+      value={
+        <span className={classes.planWhen} data-running={p.running || undefined}>
+          {when}
+        </span>
+      }
+    >
+      {why !== null && <RowLine>Waits: {why}</RowLine>}
+      {p.note !== null && <RowLine>{p.note}</RowLine>}
+      {full && (
+        <RowLine>
+          {last}
+          {p.every === null ? 'off' : `every ${span(p.every)}`} · {hoursWindow(p.hours)}
+        </RowLine>
+      )}
+      {full && failed && run.message !== '' && <RowLine tone="failing">{run.message}</RowLine>}
+    </Row>
+  )
 }
 
 /** The tasks whose latest run failed, said first: they are what needs a look. */
@@ -136,7 +205,21 @@ export function Schedule() {
           </>
         }
       >
-        <Table>
+        <Table
+          phone={
+            <Rows>
+              {planned.map((p) => (
+                <PlannedRow
+                  key={`${p.task}-${String(p.deviceId)}-${String(p.filesystemId)}`}
+                  p={p}
+                  names={names}
+                  now={now}
+                  full
+                />
+              ))}
+            </Rows>
+          }
+        >
           <thead>
             <tr>
               <th>Task</th>

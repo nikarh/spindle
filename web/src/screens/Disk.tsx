@@ -7,7 +7,7 @@ import { useAction, useDevice, useHistory, useOverview } from '../api/hooks'
 import { ConfirmButton } from '../components/Confirm'
 import { Findings, LevelBadge } from '../components/Status'
 import { StepChart } from '../components/StepChart'
-import { Empty, Facts, Failed, Loading, Section, Table } from '../components/ui'
+import { ByWidth, Empty, Facts, Failed, Loading, Section, Table } from '../components/ui'
 import { attributeNote } from '../lib/backblaze'
 import { bytes, count, date, dateTime, hours, percent, relative } from '../lib/format'
 import { filesystemHref } from '../lib/router'
@@ -454,17 +454,17 @@ export function Disk({ id }: { id: number }) {
         </Section>
       </div>
       <Section title="Attributes">
-        <div className={classes.wideOnly}>
-          <Attributes
-            detail={detail}
-            now={now}
-            selected={picked ?? defaultKey(detail)}
-            onPick={pick}
-          />
-        </div>
-        <div className={classes.phoneOnly}>
-          <AttributeList detail={detail} now={now} onPick={pick} />
-        </div>
+        <ByWidth
+          wide={
+            <Attributes
+              detail={detail}
+              now={now}
+              selected={picked ?? defaultKey(detail)}
+              onPick={pick}
+            />
+          }
+          phone={<AttributeList detail={detail} now={now} onPick={pick} />}
+        />
       </Section>
       <Section title="Disk">
         <div className={cx('panel', classes.block)}>

@@ -1,8 +1,9 @@
 import { Alert, Loader, Progress } from '@mantine/core'
-import { IconAlertCircle } from '@tabler/icons-react'
+import { IconAlertCircle, IconChevronDown } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 
 import type { Scrub } from '../api/generated/api'
+import { cx } from '../lib/cx'
 import { bytes, percent, relative } from '../lib/format'
 import classes from './ui.module.css'
 
@@ -60,12 +61,120 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className={classes.empty}>{children}</div>
 }
 
-/** A grid that scrolls sideways on narrow screens rather than dropping columns. */
-export function Table({ children }: { children: ReactNode }) {
+/** One presentation on a phone, another on wider screens (both rendered: switching is CSS only, without a flicker). */
+export function ByWidth({ phone, wide }: { phone: ReactNode; wide: ReactNode }) {
   return (
-    <div className={classes.tableWrap}>
-      <table className={classes.table}>{children}</table>
-    </div>
+    <>
+      <div className={classes.wideOnly}>{wide}</div>
+      <div className={classes.phoneOnly}>{phone}</div>
+    </>
+  )
+}
+
+/** A grid; `phone` is what a phone shows instead, usually a `Rows` list. Without it the grid scrolls sideways
+ * on narrow screens rather than dropping columns. */
+export function Table({ children, phone }: { children: ReactNode; phone?: ReactNode }) {
+  return (
+    <>
+      <div className={cx(classes.tableWrap, phone !== undefined && classes.wideOnly)}>
+        <table className={classes.table}>{children}</table>
+      </div>
+      {phone !== undefined && <div className={classes.phoneOnly}>{phone}</div>}
+    </>
+  )
+}
+
+/** How a row reads: its icon's color and, when marked, a bar on its left edge. Never alone: the icon and the words
+ * say it too. */
+export type Tone = 'failing' | 'warning' | 'notice' | 'ok' | 'accent' | 'muted'
+
+/** A phone's list of rows, in a panel or `bare` inside one. */
+export function Rows({ children, bare = false }: { children: ReactNode; bare?: boolean }) {
+  return (
+    <ul className={classes.rows} data-bare={bare || undefined}>
+      {children}
+    </ul>
+  )
+}
+
+/** A row of a phone's list: an icon, the title and, on the right, its value or status on the top line; the lines
+ * under them span the row. A row with `href` is a link as a whole; one with `more` opens on a tap to show it. */
+export function Row({
+  icon,
+  title,
+  value,
+  children,
+  more,
+  href,
+  tone,
+  marked = false,
+}: {
+  icon?: ReactNode
+  title: ReactNode
+  value?: ReactNode
+  children?: ReactNode
+  more?: ReactNode
+  href?: string | undefined
+  tone?: Tone | undefined
+  marked?: boolean
+}) {
+  const line = (
+    <>
+      {icon !== undefined && <span className={classes.rowIcon}>{icon}</span>}
+      <span className={classes.rowTitle}>{title}</span>
+      {value !== undefined && <span className={classes.rowValue}>{value}</span>}
+      {more !== undefined && (
+        <IconChevronDown size={14} className={classes.rowChevron} aria-hidden />
+      )}
+      {children !== undefined && <span className={classes.rowLines}>{children}</span>}
+    </>
+  )
+  let body = <div className={classes.rowLine}>{line}</div>
+  if (more !== undefined)
+    body = (
+      <details>
+        <summary className={classes.rowLine}>{line}</summary>
+        <div className={classes.rowMore}>{more}</div>
+      </details>
+    )
+  else if (href !== undefined)
+    body = (
+      <a className={cx(classes.rowLine, 'plain')} href={href}>
+        {line}
+      </a>
+    )
+  return (
+    <li
+      className={classes.row}
+      data-tone={tone}
+      data-marked={marked || undefined}
+      data-icon={icon !== undefined || undefined}
+    >
+      {body}
+    </li>
+  )
+}
+
+/** A row's secondary line: smaller, dimmer; `tone` for the one that says what is wrong. */
+export function RowLine({ children, tone }: { children: ReactNode; tone?: Tone | undefined }) {
+  return (
+    <span className={classes.rowLine2} data-tone={tone}>
+      {children}
+    </span>
+  )
+}
+
+/** Key/value pairs behind a row's tap. */
+export function RowFacts({ items }: { items: [string, ReactNode][] }) {
+  return (
+    <dl className={classes.rowFacts}>
+      {items.map(([k, v]) => (
+        <div key={k}>
+          <dt>{k}</dt>
+          <dd>{v}</dd>
+        </div>
+      ))}
+    </dl>
   )
 }
 

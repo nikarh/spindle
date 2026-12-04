@@ -150,3 +150,214 @@
     min-height: 44px;
   }
 }
+
+/* One presentation for phones, another for wider screens. */
+@media (max-width: 36em) {
+  .wideOnly {
+    display: none;
+  }
+}
+
+@media (min-width: 36.0625em) {
+  .phoneOnly {
+    display: none;
+  }
+}
+
+/* A phone's list: rows in a panel, each at least a thumb high. */
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--mantine-radius-md);
+  overflow: hidden;
+}
+
+.rows[data-bare] {
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.row {
+  --tone: var(--ink-faint);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.row[data-tone='failing'] {
+  --tone: var(--status-failing);
+}
+
+.row[data-tone='warning'] {
+  --tone: var(--status-warning);
+}
+
+.row[data-tone='notice'] {
+  --tone: var(--status-notice);
+}
+
+.row[data-tone='ok'] {
+  --tone: var(--status-ok);
+}
+
+.row[data-tone='accent'] {
+  --tone: var(--accent);
+}
+
+.row[data-marked] {
+  box-shadow: inset 3px 0 0 var(--tone);
+}
+
+/* Icon, title and value on the top line; the lines under them span the row from the title on. */
+.rowLine {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 2px 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 13.5px;
+  color: inherit;
+}
+
+a.rowLine:hover,
+a.rowLine:active {
+  background: var(--row-hover);
+  color: inherit;
+}
+
+summary.rowLine {
+  cursor: pointer;
+  list-style: none;
+}
+
+summary.rowLine::-webkit-details-marker {
+  display: none;
+}
+
+.rowLine:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.rowIcon {
+  grid-column: 1;
+  align-self: start;
+  display: flex;
+  margin-top: 2px;
+  color: var(--tone);
+}
+
+.rowTitle {
+  grid-column: 1 / 3;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 520;
+}
+
+.row[data-icon] .rowTitle {
+  grid-column: 2;
+}
+
+.rowValue {
+  grid-column: 3;
+  align-self: start;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ink-dim);
+}
+
+.rowChevron {
+  grid-column: 4;
+  align-self: start;
+  margin-top: 3px;
+  color: var(--ink-faint);
+  transition: transform 120ms;
+}
+
+.row details[open] .rowChevron {
+  transform: rotate(180deg);
+}
+
+.rowLines {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.row[data-icon] .rowLines {
+  grid-column: 2 / -1;
+}
+
+.rowLine2 {
+  font-size: 12.5px;
+  color: var(--ink-dim);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.rowLine2[data-tone='failing'] {
+  color: var(--status-failing);
+  font-weight: 560;
+}
+
+.rowLine2[data-tone='warning'] {
+  color: var(--status-warning);
+  font-weight: 560;
+}
+
+.rowLine2[data-tone='accent'] {
+  color: var(--accent);
+  font-weight: 560;
+}
+
+.rowMore {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 12px 12px 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-dim);
+}
+
+.row[data-icon] .rowMore {
+  padding-left: 36px;
+}
+
+.rowMore p {
+  margin: 0;
+}
+
+.rowFacts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.rowFacts div {
+  display: contents;
+}
+
+.rowFacts dt {
+  color: var(--ink-faint);
+}
+
+.rowFacts dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}

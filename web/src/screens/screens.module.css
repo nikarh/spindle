@@ -94,16 +94,6 @@ a.card:hover {
   border-bottom: 0;
 }
 
-@media (max-width: 36em) {
-  .plan li {
-    grid-template-columns: 1fr auto;
-  }
-
-  .plan li .planWhen {
-    grid-column: 1 / -1;
-  }
-}
-
 .planTask {
   color: var(--ink-dim);
 }
@@ -116,12 +106,6 @@ a.card:hover {
 .planWhen[data-running] {
   color: var(--accent);
   font-weight: 600;
-}
-
-@media (max-width: 36em) {
-  .planWhen {
-    text-align: left;
-  }
 }
 
 /* A detail page's header: small, the content comes first. */
@@ -422,17 +406,4 @@ tr[data-stands-out] td:first-child {
 
 tr[data-failed] td:first-child {
   box-shadow: inset 3px 0 0 var(--status-failing);
-}
-
-/* One presentation for phones, another for wider screens. */
-@media (max-width: 36em) {
-  .wideOnly {
-    display: none;
-  }
-}
-
-@media (min-width: 36.0625em) {
-  .phoneOnly {
-    display: none;
-  }
 }

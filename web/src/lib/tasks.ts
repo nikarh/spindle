@@ -37,6 +37,14 @@ export function plannedWhen(p: Planned, now: number): string {
   return relative(p.next, now)
 }
 
+/** When a planned task runs, short enough for the right of a phone's row, and why it waits, if it does. */
+export function plannedShort(p: Planned, now: number): { when: string; why: string | null } {
+  if (p.running)
+    return { when: p.progress === null ? 'running' : `running, ${String(p.progress)}%`, why: null }
+  if (p.waiting !== null) return { when: 'due, waits', why: p.waiting }
+  return { when: plannedWhen(p, now), why: null }
+}
+
 function scrubResult(s: Scrub): string {
   const errors = scrubErrorCount(s)
   if (errors === 0) return 'no errors'

@@ -3,13 +3,14 @@ import { IconTemperature } from '@tabler/icons-react'
 import type { DeviceSummary, FilesystemSummary, Planned } from '../api/generated/api'
 import { useOverview } from '../api/hooks'
 import { Findings, LevelBadge } from '../components/Status'
-import { Empty, Failed, Loading, ScrubProgress, Section } from '../components/ui'
+import { ByWidth, Empty, Failed, Loading, Rows, ScrubProgress, Section } from '../components/ui'
 import { bytes, hours, percent } from '../lib/format'
 import { diskHref, filesystemHref, href } from '../lib/router'
 import { useNow } from '../lib/useNow'
 import { plannedWhen, scrubLine, taskLabel } from '../lib/tasks'
 import { ScrubButton } from './common'
 import { RunningNow } from './Running'
+import { PlannedRow } from './Schedule'
 import { cx } from '../lib/cx'
 import classes from './screens.module.css'
 
@@ -100,6 +101,30 @@ function ComingUp({
     .toSorted((a, b) => Number(b.running) - Number(a.running) || a.next - b.next)
     .slice(0, 6)
   if (next.length === 0) return <Empty>Nothing is scheduled.</Empty>
+  const key = (p: Planned) => `${p.task}-${String(p.deviceId)}-${String(p.filesystemId)}`
+  return (
+    <ByWidth
+      phone={
+        <Rows bare>
+          {next.map((p) => (
+            <PlannedRow key={key(p)} p={p} names={names} now={now} full={false} />
+          ))}
+        </Rows>
+      }
+      wide={<ComingUpList next={next} now={now} names={names} />}
+    />
+  )
+}
+
+function ComingUpList({
+  next,
+  now,
+  names,
+}: {
+  next: Planned[]
+  now: number
+  names: Map<number, string>
+}) {
   return (
     <ul className={classes.plan}>
       {next.map((p) => (
