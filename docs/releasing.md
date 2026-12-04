@@ -7,9 +7,11 @@
    opens a pull request titled `Release vX.Y.Z` with the release notes as its body.
 2. Review and merge it. The **Release** workflow tags the merge commit and creates the GitHub release with the notes.
 3. The **Publish** workflow builds the x86_64 binaries (the server static with musl and the
-   frontend embedded, the agent against glibc 2.35 or later) and the agent's Arch Linux package, wraps the server in the `FROM scratch` image, checks the image runs read-only without
+   frontend embedded, the agent against glibc 2.35 or later) and the agent's Arch Linux and Debian packages, installs
+   the `.deb` on the runner and checks the agent runs, wraps the server in the `FROM scratch` image, checks the image runs read-only without
    capabilities as an arbitrary user, pushes it to `ghcr.io/nikarh/spindle` as `X.Y.Z`, `X.Y` and `latest`, writes
-   `SHA256SUMS` and its GPG signature, and uploads everything to the release.
+   `SHA256SUMS` and its GPG signature, and uploads everything to the release. Then it adds the Arch package to the
+   pacman repository and installs it from there, as a user would.
 
 Every push to `main` also updates the `latest` pre-release (the **Latest** workflow): the tag moves to the new
 commit, the notes list the unreleased changes, and Publish uploads the same files, signed the same way, with the
@@ -24,9 +26,21 @@ newest file:
 | --- | --- |
 | `spindle-agent-x86_64` | The agent (glibc 2.35 or later: Debian 12, Ubuntu 22.04 and newer) |
 | `spindle-agent-x86_64.pkg.tar.zst` | The agent's Arch Linux package (binary, systemd unit, sysusers and tmpfiles entries) |
+| `spindle-agent_amd64.deb` | The agent's Debian package (the same files; it enables and starts the agent) |
 | `spindle-x86_64` | The server, a static binary with the UI embedded (the image holds the same binary) |
 | `NOTICE.md` | Where the server's compiled-in Backblaze drive statistics come from, and Backblaze's conditions |
 | `SHA256SUMS`, `SHA256SUMS.asc` | Checksums of all of the above and their detached GPG signature |
+
+Builds of `main` are packaged with the number of commits up to them, so each is newer than the one before:
+`0.1.0~dev205.abc1234` (deb) and `0.1.0dev205.abc1234` (Arch) before v0.1.0 is released, `0.1.0+dev205.abc1234` and
+`0.1.0.dev205.abc1234` after it (`scripts/package.sh`).
+
+## The pacman repository
+
+Two pre-releases hold pacman repositories, signed by the release key like everything else
+(`scripts/pacman-repo.sh`): `pacman-x86_64` has every release, `pacman-latest-x86_64` the newest 100 builds of
+`main`. pacman reads them as `Server = https://github.com/nikarh/spindle/releases/download/pacman-$arch` (or
+`pacman-latest-$arch`). A version already in a repository is never replaced, and an older one is never added.
 
 Dependabot's pull requests are merged by the **Auto-merge** workflow once every required check is green. The
 **Drive statistics** workflow opens a pull request (as the release bot) when drive-failure-stats publishes newer data.

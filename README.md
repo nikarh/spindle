@@ -76,31 +76,52 @@ varlinkctl call /run/spindle/agent.sock io.spindle.Agent.Inventory '{}'
 
 The agent needs `smartctl` (smartmontools 7.0 or later) and, for scrubs, `btrfs` (btrfs-progs).
 
-Every [release](https://github.com/nikarh/spindle/releases) has the agent for x86_64 Linux: an Arch Linux package
-and a binary (glibc 2.35 or later: Debian 12, Ubuntu 22.04 and newer). The `latest` pre-release has the newest build of `main`. `SHA256SUMS.asc`
-signs the checksums of the files:
+The agent is for x86_64 Linux with glibc 2.35 or later (Debian 12, Ubuntu 22.04 and newer, Arch).
+
+#### Arch Linux
+
+From Spindle's pacman repository, whose packages and database are signed by its release key ("spindle releases",
+`AC3465A6311E0030370FDD3417E22569E25C15F0`):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/nikarh/spindle/main/docs/signing-key.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key AC3465A6311E0030370FDD3417E22569E25C15F0
+printf '\n[spindle]\nServer = https://github.com/nikarh/spindle/releases/download/pacman-$arch\n' \
+  | sudo tee -a /etc/pacman.conf
+sudo pacman -Sy spindle-agent
+sudo systemctl enable --now spindle-agent
+```
+
+`pacman-$arch` has the releases; `pacman-latest-$arch` has every build of `main` instead.
+
+#### Debian and Ubuntu
+
+The `.deb` creates the agent's user and group and starts it:
+
+```sh
+curl -fLO https://github.com/nikarh/spindle/releases/latest/download/spindle-agent_amd64.deb
+sudo apt install ./spindle-agent_amd64.deb
+```
+
+#### The files of a release
+
+Every [release](https://github.com/nikarh/spindle/releases) has the packages and the agent's binary, and the
+`latest` pre-release has the newest build of `main`. `SHA256SUMS.asc` signs the checksums of the files:
 
 ```sh
 base=https://github.com/nikarh/spindle/releases/latest/download
-curl -fL -O "$base/spindle-agent-x86_64.pkg.tar.zst" -O "$base/SHA256SUMS" -O "$base/SHA256SUMS.asc"
+curl -fL -O "$base/spindle-agent_amd64.deb" -O "$base/SHA256SUMS" -O "$base/SHA256SUMS.asc"
 curl -fL https://raw.githubusercontent.com/nikarh/spindle/main/docs/signing-key.asc | gpg --import
 gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-The signing key is "spindle releases", `AC3465A6311E0030370FDD3417E22569E25C15F0`. See
-[docs/releasing.md](docs/releasing.md) for every file a release has.
+See [docs/releasing.md](docs/releasing.md) for every file a release has. `mise run package` builds the packages from
+source in `out/`.
 
-On Arch Linux, install the package (`mise run package` builds it from source as
-`out/spindle-agent-x86_64.pkg.tar.zst`):
+#### Elsewhere
 
-```sh
-pacman -U spindle-agent-x86_64.pkg.tar.zst
-systemctl enable --now spindle-agent
-```
-
-Elsewhere, install the binary (`spindle-agent-x86_64`) as `/usr/bin/spindle-agent`, then install the
-files from `dist/`:
+Install the binary (`spindle-agent-x86_64`) as `/usr/bin/spindle-agent`, then install the files from `dist/`:
 
 | From | To |
 |---|---|
@@ -251,7 +272,8 @@ and it shows as missing until it is found. Forget a disk that is gone from its p
 - `mise run dev`: the agent on fixtures (fake `smartctl` and `btrfs`, a made-up sysfs in `dev/`, no root and no real
   disks), the server, and the UI on http://localhost:5173.
 - `mise run check`: formatting, lints, tests, cargo-deny, and that generated files are current.
-- `mise run package`: the binaries of the agent (glibc 2.35 or later) and the server (static, musl), and the agent's Arch package, in `out/`.
+- `mise run package`: the binaries of the agent (glibc 2.35 or later) and the server (static, musl), and the
+  agent's Arch and Debian packages, in `out/`.
 - `mise run docker`: the server's image.
 - `mise run metadata`: regenerates the attribute metadata from Scrutiny's source.
 - `mise run drive-stats`: Backblaze's drive statistics (below). The tasks that build run it first.
