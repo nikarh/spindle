@@ -498,6 +498,94 @@ pub fn test_notification() -> Notification {
     }
 }
 
+/// Who started a test or scrub, as a message says it.
+fn started_by(origin: &str) -> &'static str {
+    match origin {
+        "schedule" => "Started by the schedule",
+        "manual" => "Started from the UI",
+        "drive" | "external" => "Started outside Spindle",
+        _ => "Started",
+    }
+}
+
+/// A self-test that started (`range`: the sectors of a slice of a long pass).
+pub fn test_started(
+    disk: &str,
+    device_id: i64,
+    kind: &str,
+    origin: &str,
+    range: Option<(i64, i64)>,
+) -> Notification {
+    let message = match range {
+        Some((first, last)) => format!("{}, sectors {first}-{last}.", started_by(origin)),
+        None => format!("{}.", started_by(origin)),
+    };
+    Notification {
+        kind: Kind::TestStarted,
+        problem: false,
+        title: format!("{disk}: {} started", crate::app::test_name(kind)),
+        message,
+        tag: "arrow_forward",
+        target: Target::Disk(device_id),
+    }
+}
+
+/// How a self-test ended.
+pub struct TestEnd<'a> {
+    pub disk: &'a str,
+    pub device_id: i64,
+    pub kind: &'a str,
+    /// `passed`, `failed`, `aborted`, `unknown`, or `stopped` (at the end of its hours, to go on later).
+    pub status: &'a str,
+    /// The disk's own words.
+    pub message: &'a str,
+    /// How long it ran, when that is known.
+    pub secs: Option<i64>,
+    pub failing_lba: Option<i64>,
+    /// More to say: how far its long pass got.
+    pub note: Option<&'a str>,
+}
+
+/// A self-test that ended. A failed one is a problem.
+pub fn test_finished(end: &TestEnd) -> Notification {
+    let name = crate::app::test_name(end.kind);
+    let (title, tag) = match end.status {
+        "passed" => (format!("{name} passed"), "white_check_mark"),
+        "failed" => (format!("{name} failed"), "x"),
+        "stopped" => (format!("{name} stopped for today"), "pause_button"),
+        "aborted" => (format!("{name} aborted"), "stop_button"),
+        _ => (format!("{name} ended"), "grey_question"),
+    };
+    let mut parts = Vec::new();
+    if !end.message.trim().is_empty() && end.status != "stopped" {
+        parts.push(end.message.trim().trim_end_matches('.').to_owned());
+    }
+    if let Some(lba) = end.failing_lba {
+        parts.push(format!("first error at sector {lba}"));
+    }
+    if let Some(secs) = end.secs {
+        parts.push(format!("after {}", duration(secs)));
+    }
+    let mut message = parts.join(", ");
+    if !message.is_empty() {
+        message.push('.');
+    }
+    if let Some(note) = end.note {
+        if !message.is_empty() {
+            message.push(' ');
+        }
+        message.push_str(note);
+    }
+    Notification {
+        kind: Kind::TestFinished,
+        problem: end.status == "failed",
+        title: format!("{}: {title}", end.disk),
+        message,
+        tag,
+        target: Target::Disk(end.device_id),
+    }
+}
+
 /// A disk as messages name it: `ST4000VN008-2DR166 (sda)`.
 pub fn disk_name(model: &str, name: &str) -> String {
     match (model.trim(), name.trim()) {
@@ -688,6 +776,55 @@ pub mod tests {
             .unwrap();
         assert_eq!(message.click, None);
         assert_eq!(message.tags, ["x"]);
+    }
+
+    #[test]
+    fn self_test_messages() {
+        let started = test_started("MODEL (sda)", 3, "selective", "schedule", Some((100, 199)));
+        assert_eq!(started.title, "MODEL (sda): Long test slice started");
+        assert_eq!(started.message, "Started by the schedule, sectors 100-199.");
+        assert_eq!(started.target, Target::Disk(3));
+        let end = TestEnd {
+            disk: "MODEL (sda)",
+            device_id: 3,
+            kind: "short",
+            status: "passed",
+            message: "Completed without error",
+            secs: Some(125),
+            failing_lba: None,
+            note: None,
+        };
+        let passed = test_finished(&end);
+        assert_eq!(passed.title, "MODEL (sda): Short self-test passed");
+        assert_eq!(passed.message, "Completed without error, after 2 min.");
+        assert!(!passed.problem);
+        let failed = test_finished(&TestEnd {
+            kind: "long",
+            status: "failed",
+            message: "Completed: read failure",
+            failing_lba: Some(4242),
+            secs: None,
+            note: Some("Run outside Spindle."),
+            ..end
+        });
+        assert_eq!(failed.title, "MODEL (sda): Long self-test failed");
+        assert_eq!(
+            failed.message,
+            "Completed: read failure, first error at sector 4242. Run outside Spindle."
+        );
+        assert!(failed.problem);
+        let stopped = test_finished(&TestEnd {
+            kind: "selective",
+            status: "stopped",
+            message: "Aborted by host",
+            secs: Some(3600),
+            ..end
+        });
+        assert_eq!(
+            stopped.title,
+            "MODEL (sda): Long test slice stopped for today"
+        );
+        assert_eq!(stopped.message, "after 1 h.");
     }
 
     #[test]

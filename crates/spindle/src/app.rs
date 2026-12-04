@@ -23,6 +23,8 @@ const PROGRESS_POLL: Duration = Duration::from_secs(5);
 const AGENT_GRACE: i64 = 120;
 /// How often whether the agent is reached is checked, for notifications.
 const AGENT_CHECK: Duration = Duration::from_secs(15);
+/// A test in a disk's log that nothing saw running is notified when it ended at most this many power-on hours ago.
+const RECENT_LOG_HOURS: i64 = 2;
 /// How long a task that failed to start, or a scrub that ended early, waits before the schedule tries it again.
 pub const RETRY: i64 = 6 * 3600;
 
@@ -81,7 +83,7 @@ pub struct App {
 }
 
 /// A self-test's kind, for events: `Long self-test`, `Long test slice`.
-fn test_name(kind: &str) -> String {
+pub fn test_name(kind: &str) -> String {
     match kind {
         "short" => "Short self-test".to_owned(),
         "long" => "Long self-test".to_owned(),
@@ -445,6 +447,7 @@ impl App {
         let existing = sqlx::query_scalar!("SELECT id FROM devices WHERE ident = ?", report.ident)
             .fetch_optional(&self.pool)
             .await?;
+        let new = existing.is_none();
         let id = if let Some(id) = existing {
             sqlx::query!(
                 "UPDATE devices SET protocol = ?, model = ?, family = ?, serial = ?, firmware = ?, capacity = ?,
@@ -516,7 +519,10 @@ impl App {
             .iter()
             .find(|r| r.key == "power_on_hours")
             .and_then(|r| r.raw);
-        let testing = self.sync_tests(id, report, ts, power_on_hours).await?;
+        let disk = notify::disk_name(&report.model, name);
+        let testing = self
+            .sync_tests(id, &disk, new, report, ts, power_on_hours)
+            .await?;
         let mut runtime = self.runtime();
         let disk = runtime.disks.entry(name.to_owned()).or_default();
         disk.id = Some(id);
@@ -538,6 +544,9 @@ impl App {
 
     /// Brings the self-tests table in line with what the disk says: progress of the running test, results of
     /// finished ones, and tests in its log that something else ran. Returns whether a test runs.
+    ///
+    /// Only a change of the table is notified: a test that starts running in it, or ends. One taken up again after a
+    /// restart is in it already, running. `disk` names the disk in notifications; a `new` disk's log is its past.
     #[allow(
         clippy::too_many_lines,
         reason = "one pass over the data, step by step"
@@ -545,14 +554,16 @@ impl App {
     async fn sync_tests(
         &self,
         id: i64,
+        disk: &str,
+        new: bool,
         report: &Report,
         ts: i64,
         poh: Option<i64>,
     ) -> Result<bool, sqlx::Error> {
         let st = &report.self_test;
         let running = sqlx::query!(
-            r#"SELECT id AS "id!", kind, lifetime_hours, pass_id, first_lba, last_lba, remaining, position FROM self_tests
-               WHERE device_id = ? AND status = 'running'"#,
+            r#"SELECT id AS "id!", kind, started_at, lifetime_hours, pass_id, first_lba, last_lba, remaining, position
+               FROM self_tests WHERE device_id = ? AND status = 'running'"#,
             id
         )
         .fetch_all(&self.pool)
@@ -577,6 +588,8 @@ impl App {
                 )
                 .execute(&self.pool)
                 .await?;
+                self.notifier
+                    .send(&notify::test_started(disk, id, kind, "drive", None));
             }
             for test in &running {
                 sqlx::query!(
@@ -647,6 +660,7 @@ impl App {
                     format!("{} {status}: {message}", test_name(&kind))
                 };
                 db::event(&self.pool, ts, Some(id), None, "test", level, &text).await?;
+                let mut pass_note = None;
                 if let Some(pass) = test.pass_id {
                     let slice = Slice {
                         first: test.first_lba,
@@ -654,8 +668,18 @@ impl App {
                         remaining: test.remaining,
                         position: test.position,
                     };
-                    self.advance_pass(id, pass, status, &slice, ts).await?;
+                    pass_note = self.advance_pass(id, pass, status, &slice, ts).await?;
                 }
+                self.notifier.send(&notify::test_finished(&notify::TestEnd {
+                    disk,
+                    device_id: id,
+                    kind: &kind,
+                    status: if stopped { "stopped" } else { status },
+                    message: &message,
+                    secs: Some(ts - test.started_at),
+                    failing_lba: lba,
+                    note: pass_note.as_deref(),
+                }));
             }
         }
 
@@ -689,6 +713,19 @@ impl App {
                 "failed"
             };
             let kind = kind.as_str();
+            // A test that ran between two readings, unseen: notified when it is recent (and not a new disk's past).
+            if !new && ago <= RECENT_LOG_HOURS {
+                self.notifier.send(&notify::test_finished(&notify::TestEnd {
+                    disk,
+                    device_id: id,
+                    kind,
+                    status,
+                    message: &entry.status,
+                    secs: None,
+                    failing_lba: entry.failing_lba,
+                    note: Some("Run outside Spindle."),
+                }));
+            }
             sqlx::query!(
                 "INSERT INTO self_tests (device_id, kind, origin, started_at, finished_at, status, message,
                                          lifetime_hours, failing_lba)
@@ -708,7 +745,7 @@ impl App {
         Ok(st.remaining.is_some())
     }
 
-    /// Notes how far a long pass got when one of its slices is over.
+    /// Notes how far a long pass got when one of its slices is over, and says so (when the slice passed).
     async fn advance_pass(
         &self,
         device_id: i64,
@@ -716,7 +753,8 @@ impl App {
         status: &str,
         slice: &Slice,
         ts: i64,
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<Option<String>, sqlx::Error> {
+        let mut note = None;
         match status {
             "passed" => {
                 let next = slice.last.unwrap_or_default() + 1;
@@ -727,9 +765,19 @@ impl App {
                 )
                 .fetch_optional(&self.pool)
                 .await?;
+                if let Some(row) = &row
+                    && row.next_lba < row.sectors
+                    && row.sectors > 0
+                {
+                    let percent = i128::from(row.next_lba) * 100 / i128::from(row.sectors);
+                    note = Some(format!("The long pass has read {percent}% of the disk."));
+                }
                 if let Some(row) = row
                     && row.next_lba >= row.sectors
                 {
+                    note = Some(
+                        "The long pass is over: every sector was read without error.".to_owned(),
+                    );
                     sqlx::query!(
                         "UPDATE long_passes SET status = 'passed', finished_at = ? WHERE id = ?",
                         ts,
@@ -773,7 +821,7 @@ impl App {
             }
             _ => {}
         }
-        Ok(())
+        Ok(note)
     }
 
     async fn read_filesystems(self: &Arc<Self>, found: Vec<Filesystem>) {
@@ -950,6 +998,9 @@ impl App {
             disk.testing = true;
         }
         tracing::info!(device_id, kind, origin, ?range, "Self-test started");
+        let disk = self.disk_title(device_id, &name).await;
+        self.notifier
+            .send(&notify::test_started(&disk, device_id, kind, origin, range));
         self.notify();
         Ok(())
     }
@@ -992,6 +1043,17 @@ impl App {
             .execute(&self.pool)
             .await;
         }
+    }
+
+    /// A disk as notifications name it: its model and kernel name.
+    async fn disk_title(&self, device_id: i64, name: &str) -> String {
+        let model = sqlx::query_scalar!("SELECT model FROM devices WHERE id = ?", device_id)
+            .fetch_optional(&self.pool)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        notify::disk_name(&model, name)
     }
 
     pub fn recently_failed(&self, task: &str, id: i64, ts: i64) -> bool {
@@ -1087,5 +1149,159 @@ mod slice_tests {
         assert_eq!(at(Some(90)), None);
         assert_eq!(at(Some(100)), None);
         assert_eq!(at(None), None);
+    }
+}
+
+#[cfg(test)]
+pub mod notify_tests {
+    use std::sync::Arc;
+
+    use sqlx::SqlitePool;
+    use tokio::sync::mpsc;
+
+    use super::App;
+    use crate::config::Config;
+    use crate::db::{self, now};
+    use crate::notify::{Message, Notifier};
+    use crate::smart::{LogEntry, Reading, Report, SelfTest, State, TestKind};
+
+    pub async fn pool(name: &str) -> SqlitePool {
+        let dir =
+            std::env::temp_dir().join(format!("spindle-{name}-{}-{}", std::process::id(), now()));
+        db::open(&dir.join("test.db")).await.unwrap()
+    }
+
+    /// Spindle (started again on the same database for each call), with its notifications received here.
+    pub fn app(pool: &SqlitePool) -> (Arc<App>, mpsc::Receiver<Message>) {
+        let (notifier, messages) = Notifier::channel(crate::notify::tests::settings(), "host");
+        let app = App::with_notifier(Config::default(), pool.clone(), "host".to_owned(), notifier);
+        (app, messages)
+    }
+
+    pub fn drain(messages: &mut mpsc::Receiver<Message>) -> Vec<Message> {
+        std::iter::from_fn(|| messages.try_recv().ok()).collect()
+    }
+
+    fn entry(kind: TestKind, hours: i64, running: bool, passed: bool) -> LogEntry {
+        LogEntry {
+            kind: Some(kind),
+            description: String::new(),
+            passed,
+            running,
+            aborted: false,
+            status: if running {
+                "Self-test routine in progress".to_owned()
+            } else if passed {
+                "Completed without error".to_owned()
+            } else {
+                "Completed: read failure".to_owned()
+            },
+            lifetime_hours: hours,
+            failing_lba: (!running && !passed).then_some(4242),
+        }
+    }
+
+    fn report(poh: i64, remaining: Option<i64>, log: Vec<LogEntry>) -> Report {
+        Report {
+            ident: "wwn-0x5000000000000001".to_owned(),
+            protocol: "ata".to_owned(),
+            model: "TEST MODEL".to_owned(),
+            family: String::new(),
+            serial: "TEST0001".to_owned(),
+            firmware: String::new(),
+            capacity: 1_000_000_000_000,
+            rotation: Some(7200),
+            state: State::Ok,
+            passed: Some(true),
+            readings: vec![Reading {
+                key: "power_on_hours".to_owned(),
+                name: None,
+                raw: Some(poh),
+                value: Some(100),
+                worst: Some(100),
+                thresh: Some(0),
+                raw_string: Some(poh.to_string()),
+                when_failed: None,
+            }],
+            self_test: SelfTest {
+                remaining,
+                log,
+                supported: true,
+                ..SelfTest::default()
+            },
+            json: "{}".to_owned(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_self_test_is_notified_once_as_it_starts_and_ends_across_restarts() {
+        let pool = pool("notify-tests").await;
+        let old = entry(TestKind::Long, 99, false, true);
+        let (app, mut messages) = app(&pool);
+        let read = |app: &Arc<App>, poh, remaining, log| {
+            let app = Arc::clone(app);
+            async move {
+                app.store_report("sda", 1000, now(), &report(poh, remaining, log))
+                    .await
+                    .unwrap();
+            }
+        };
+
+        // A new disk: its log is its past, recent as it may be.
+        read(&app, 100, None, vec![old.clone()]).await;
+        assert_eq!(drain(&mut messages), []);
+
+        // A test something else started: once, as it is found, not at every reading.
+        let running = vec![entry(TestKind::Short, 100, true, false), old.clone()];
+        read(&app, 100, Some(90), running.clone()).await;
+        let started = drain(&mut messages);
+        assert_eq!(started.len(), 1);
+        assert_eq!(
+            started[0].title,
+            "TEST MODEL (sda): Short self-test started"
+        );
+        assert_eq!(started[0].message, "Started outside Spindle.");
+        assert_eq!(started[0].priority, 2);
+        read(&app, 100, Some(50), running.clone()).await;
+        assert_eq!(drain(&mut messages), []);
+
+        // Spindle restarts while it runs: taken up again, not started again.
+        drop(app);
+        let (app, mut messages) = self::app(&pool);
+        read(&app, 100, Some(30), running).await;
+        assert_eq!(drain(&mut messages), []);
+
+        // It ends: once.
+        let done = vec![entry(TestKind::Short, 100, false, true), old.clone()];
+        read(&app, 100, None, done.clone()).await;
+        let finished = drain(&mut messages);
+        assert_eq!(finished.len(), 1);
+        assert_eq!(
+            finished[0].title,
+            "TEST MODEL (sda): Short self-test passed"
+        );
+        assert!(
+            finished[0]
+                .message
+                .starts_with("Completed without error, after ")
+        );
+        assert_eq!(finished[0].priority, 3);
+        read(&app, 100, None, done.clone()).await;
+        drop(app);
+        let (app, mut more) = self::app(&pool);
+        read(&app, 100, None, done.clone()).await;
+        assert_eq!(drain(&mut messages), []);
+        assert_eq!(drain(&mut more), []);
+
+        // A test that ran between two readings, unseen, and failed: a problem, once.
+        let mut failed = vec![entry(TestKind::Short, 101, false, false)];
+        failed.extend(done);
+        read(&app, 101, None, failed.clone()).await;
+        let unseen = drain(&mut more);
+        assert_eq!(unseen.len(), 1);
+        assert_eq!(unseen[0].title, "TEST MODEL (sda): Short self-test failed");
+        assert_eq!(unseen[0].priority, 4);
+        read(&app, 101, None, failed).await;
+        assert_eq!(drain(&mut more), []);
     }
 }

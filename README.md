@@ -265,7 +265,12 @@ link = "https://spindle.example.org"
 Priorities are ntfy's: `min`, `low`, `default`, `high`, `max`, or 1 to 5.
 
 - **Problems** (`errors`): the agent out of reach for two minutes, and back again.
+- **Self-tests** (`tests`): short and long tests and the slices of a long pass, when they start and when they end,
+  with how they ended. A test started outside Spindle counts once Spindle sees it (one that ran between two
+  readings, when it ended in the last two hours).
+- A test that fails is a problem: it is sent (at `error_priority`) while `errors` is on, whatever `tests` says.
 
+A test Spindle takes up again after it or the agent restarted is the same one: it isn't notified again.
 Messages that can't be sent are tried again for a few minutes, then dropped; they never hold up the schedule.
 `spindle notify-test` sends a test message with the configuration (in the container: `docker compose exec spindle
 /spindle notify-test`).
