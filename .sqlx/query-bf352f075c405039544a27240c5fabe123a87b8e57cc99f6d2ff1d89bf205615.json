@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE self_tests SET position = ? WHERE device_id = ? AND status = 'running' AND kind = 'selective'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "bf352f075c405039544a27240c5fabe123a87b8e57cc99f6d2ff1d89bf205615"
+}

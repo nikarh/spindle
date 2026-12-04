@@ -756,11 +756,36 @@ impl App {
             .find(|(_, d)| d.id == Some(device_id))
             .map(|(name, _)| name.clone())
             .ok_or("the disk isn't present")?;
+        // Where a slice got to, read just before it stops: the next slice of its pass starts there. (The disk is
+        // awake: it is testing.)
+        self.note_position(device_id, &name).await;
         let answer = self.agent.abort_test(&name).await?;
         smart::check(&answer)?;
         // The next reading records the abort from the disk's log.
         self.wake();
         Ok(())
+    }
+
+    /// Records how far the running selective self-test of a disk has read, as the disk says now.
+    async fn note_position(&self, device_id: i64, name: &str) {
+        let position = match self.agent.read_smart(name).await {
+            Ok(output) => smart::parse(&output)
+                .ok()
+                .and_then(|report| report.self_test.position),
+            Err(e) => {
+                tracing::warn!(name, error = %e, "Reading where a self-test got to failed");
+                None
+            }
+        };
+        if let Some(position) = position {
+            let _ = sqlx::query!(
+                "UPDATE self_tests SET position = ? WHERE device_id = ? AND status = 'running' AND kind = 'selective'",
+                position,
+                device_id
+            )
+            .execute(&self.pool)
+            .await;
+        }
     }
 
     pub fn recently_failed(&self, task: &str, id: i64, ts: i64) -> bool {
