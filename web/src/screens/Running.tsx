@@ -108,7 +108,7 @@ function abortText(job: Job): string {
     case 'long':
       return `A long self-test can’t go on where it stopped: the next one reads the disk from the start${job.percent === null || job.percent === 0 ? '' : `, and the ${String(job.percent)}% read so far is lost`}.`
     case 'selective':
-      return 'The long pass keeps what earlier slices read; this slice is read again from its start next time.'
+      return 'The long pass keeps what it has read: the next slice starts about where this one got to, a little before it.'
     default:
       return 'It is recorded as aborted.'
   }

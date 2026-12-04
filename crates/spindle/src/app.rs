@@ -354,7 +354,7 @@ impl App {
     ) -> Result<bool, sqlx::Error> {
         let st = &report.self_test;
         let running = sqlx::query!(
-            r#"SELECT id AS "id!", kind, lifetime_hours, pass_id, last_lba FROM self_tests
+            r#"SELECT id AS "id!", kind, lifetime_hours, pass_id, first_lba, last_lba, remaining FROM self_tests
                WHERE device_id = ? AND status = 'running'"#,
             id
         )
@@ -443,8 +443,12 @@ impl App {
                 };
                 db::event(&self.pool, ts, Some(id), None, "test", level, &text).await?;
                 if let Some(pass) = test.pass_id {
-                    self.advance_pass(id, pass, status, test.last_lba, ts)
-                        .await?;
+                    let slice = Slice {
+                        first: test.first_lba,
+                        last: test.last_lba,
+                        remaining: test.remaining,
+                    };
+                    self.advance_pass(id, pass, status, &slice, ts).await?;
                 }
             }
         }
@@ -504,12 +508,12 @@ impl App {
         device_id: i64,
         pass: i64,
         status: &str,
-        last_lba: Option<i64>,
+        slice: &Slice,
         ts: i64,
     ) -> Result<(), sqlx::Error> {
         match status {
             "passed" => {
-                let next = last_lba.unwrap_or_default() + 1;
+                let next = slice.last.unwrap_or_default() + 1;
                 let row = sqlx::query!(
                     "UPDATE long_passes SET next_lba = MAX(next_lba, ?) WHERE id = ? RETURNING sectors, next_lba",
                     next,
@@ -548,7 +552,19 @@ impl App {
                 .execute(&self.pool)
                 .await?;
             }
-            // Stopped before its end: the next slice reads it again.
+            // Stopped before its end (from the UI, or at the end of its hours): the next slice starts about where
+            // this one got to, a little before it.
+            "aborted" => {
+                if let Some(next) = slice.resume_at() {
+                    sqlx::query!(
+                        "UPDATE long_passes SET next_lba = MAX(next_lba, ?) WHERE id = ?",
+                        next,
+                        pass
+                    )
+                    .execute(&self.pool)
+                    .await?;
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -740,5 +756,51 @@ impl App {
             .failed
             .get(&(task.to_owned(), id))
             .is_some_and(|at| ts - at < RETRY)
+    }
+}
+
+/// A slice of a long pass (a selective self-test of sectors `first..=last`), and the last share of it the disk said
+/// it had left, in whole tens of per cent.
+struct Slice {
+    first: Option<i64>,
+    last: Option<i64>,
+    remaining: Option<i64>,
+}
+
+impl Slice {
+    /// Where the pass goes on after the slice was stopped: what the disk said it had read, less one more step of its
+    /// 10% resolution, so that rounding never skips a sector. `None` when nothing is known to have been read.
+    fn resume_at(&self) -> Option<i64> {
+        let (first, last) = (self.first?, self.last?);
+        let remaining = self.remaining?.clamp(0, 100);
+        let done = (100 - remaining - 10).max(0);
+        let read = i128::from(last - first + 1) * i128::from(done) / 100;
+        (read > 0).then(|| first + i64::try_from(read).unwrap_or(0))
+    }
+}
+
+#[cfg(test)]
+mod slice_tests {
+    use super::Slice;
+
+    fn at(remaining: Option<i64>) -> Option<i64> {
+        Slice {
+            first: Some(1_000),
+            last: Some(1_999),
+            remaining,
+        }
+        .resume_at()
+    }
+
+    #[test]
+    fn resumes_a_step_before_the_reported_progress() {
+        // 70% left: at least 30% read; one 10% step back is 20% of the slice's 1000 sectors.
+        assert_eq!(at(Some(70)), Some(1_200));
+        assert_eq!(at(Some(10)), Some(1_800));
+        assert_eq!(at(Some(0)), Some(1_900));
+        // Just started, or nothing known: the slice is read again from its start.
+        assert_eq!(at(Some(90)), None);
+        assert_eq!(at(Some(100)), None);
+        assert_eq!(at(None), None);
     }
 }

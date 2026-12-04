@@ -21,7 +21,8 @@ self-test fails, or the disk itself says it is failing.
     disks are quiet at night.
   - A short test every 30 days and a full surface read every 180 days, by default.
   - A disk whose long test doesn't fit in the hours is read in **slices** (selective self-tests), one window at a
-    time, until the whole surface is done. A slice still running when the hours end is stopped and read again later.
+    time, until the whole surface is done. A slice still running when the hours end is stopped, and the next one
+    starts about where it got to (a little before, as the disk reports its progress in steps of 10%).
   - One long job at a time: a long test or slice never runs during another one, nor during a scrub of the disk's
     filesystem.
   - A sleeping disk is never woken just to be read.

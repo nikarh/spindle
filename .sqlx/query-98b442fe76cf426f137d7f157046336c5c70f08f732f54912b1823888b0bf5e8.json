@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", kind, lifetime_hours, pass_id, last_lba FROM self_tests\n               WHERE device_id = ? AND status = 'running'",
+  "query": "SELECT id AS \"id!\", kind, lifetime_hours, pass_id, first_lba, last_lba, remaining FROM self_tests\n               WHERE device_id = ? AND status = 'running'",
   "describe": {
     "columns": [
       {
@@ -48,13 +48,35 @@
         }
       },
       {
-        "name": "last_lba",
+        "name": "first_lba",
         "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "self_tests",
+            "name": "first_lba"
+          }
+        }
+      },
+      {
+        "name": "last_lba",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "self_tests",
             "name": "last_lba"
+          }
+        }
+      },
+      {
+        "name": "remaining",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "self_tests",
+            "name": "remaining"
           }
         }
       }
@@ -67,8 +89,10 @@
       false,
       true,
       true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "47b72e91b25b33657971b96371a6aa37a934d187a4e7d02d8a0961ef0f50611a"
+  "hash": "98b442fe76cf426f137d7f157046336c5c70f08f732f54912b1823888b0bf5e8"
 }

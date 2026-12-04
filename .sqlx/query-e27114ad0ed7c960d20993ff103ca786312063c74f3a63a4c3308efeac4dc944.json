@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE long_passes SET next_lba = MAX(next_lba, ?) WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "e27114ad0ed7c960d20993ff103ca786312063c74f3a63a4c3308efeac4dc944"
+}

@@ -337,7 +337,7 @@ function Actions({ detail }: { detail: DeviceDetail }) {
               {d.test.kind === 'long'
                 ? `A long self-test can’t go on where it stopped: the next one reads the disk from the start${running?.percent == null || running.percent === 0 ? '' : `, and the ${String(running.percent)}% read so far is lost`}.`
                 : d.test.kind === 'selective'
-                  ? 'The long pass keeps what earlier slices read; this slice is read again from its start next time.'
+                  ? 'The long pass keeps what it has read: the next slice starts about where this one got to, a little before it.'
                   : 'It is recorded as aborted.'}
             </p>
           </ConfirmButton>
