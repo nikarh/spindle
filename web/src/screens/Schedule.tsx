@@ -78,7 +78,7 @@ export function PlannedRow({
   now: number
   full: boolean
 }) {
-  const { when, why } = plannedShort(p, now)
+  const { when, why, done } = plannedShort(p, now)
   const run = p.lastRun
   const failed = run?.outcome === 'failed'
   const Icon = run === null ? null : OUTCOMES[run.outcome].icon
@@ -115,6 +115,7 @@ export function PlannedRow({
       }
     >
       {why !== null && <RowLine>Waits: {why}</RowLine>}
+      {done !== null && <RowLine>{done}</RowLine>}
       {p.note !== null && <RowLine>{p.note}</RowLine>}
       {full && (
         <RowLine>

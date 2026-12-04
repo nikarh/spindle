@@ -43,8 +43,12 @@ export function plannedWhen(p: Planned, now: number): string {
   return relative(p.next, now)
 }
 
-/** When a planned task runs, short enough for the right of a phone's row, and why it waits, if it does. */
-export function plannedShort(p: Planned, now: number): { when: string; why: string | null } {
+/** When a planned task runs, short enough for the right of a phone's row next to its title, why it waits, if it
+ * does, and how far a paused one got (for a line of its own). */
+export function plannedShort(
+  p: Planned,
+  now: number,
+): { when: string; why: string | null; done: string | null } {
   if (p.running)
     return {
       when:
@@ -52,9 +56,19 @@ export function plannedShort(p: Planned, now: number): { when: string; why: stri
           ? 'running'
           : `running, ${String(p.progress)}%${p.task === 'long' ? ' of disk' : ''}`,
       why: null,
+      done: null,
     }
-  if (p.waiting !== null) return { when: 'due, waits', why: p.waiting }
-  return { when: plannedWhen(p, now), why: null }
+  if (p.waiting !== null) return { when: 'due, waits', why: p.waiting, done: null }
+  if (p.paused)
+    return {
+      when: p.next * 1000 <= now ? 'goes on soon' : `goes on ${relative(p.next, now)}`,
+      why: null,
+      done:
+        p.progress === null
+          ? null
+          : `${progressText(p).charAt(0).toUpperCase()}${progressText(p).slice(1)}`,
+    }
+  return { when: plannedWhen(p, now), why: null, done: null }
 }
 
 function scrubResult(s: Scrub): string {
