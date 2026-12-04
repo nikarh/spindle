@@ -1,0 +1,80 @@
+/* The ⓘ: a small glyph with a 44px hit area that takes no room. */
+.info {
+  position: relative;
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--ink-faint);
+  cursor: pointer;
+  vertical-align: -1px;
+}
+
+.info::before,
+.trigger::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 44px);
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+
+.info:hover,
+.info[aria-expanded='true'] {
+  color: var(--accent);
+}
+
+.info:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+
+.trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Another trigger (a status, a word): it looks like what it holds, with the same hit area. */
+.trigger {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-decoration-color: var(--ink-faint);
+  text-underline-offset: 3px;
+}
+
+.text {
+  max-width: calc(100vw - 24px);
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 400;
+  color: var(--ink-dim);
+  overflow-wrap: anywhere;
+}
+
+.text p {
+  margin: 0;
+}
+
+.text a {
+  color: var(--accent);
+}
+
+.text p + p {
+  margin-top: 6px;
+}
