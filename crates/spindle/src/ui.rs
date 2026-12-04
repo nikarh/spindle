@@ -194,7 +194,7 @@ async fn points(
     id: i64,
 ) -> Result<(BTreeMap<String, Vec<Point>>, HashMap<String, (i64, bool)>), RpcError> {
     let rows = sqlx::query!(
-        r#"SELECT key AS "key!", ts AS "ts!", raw, value, when_failed, raw_string, imported
+        r#"SELECT key AS "key!", ts AS "ts!", raw, value, worst, thresh, when_failed, raw_string, imported
            FROM points WHERE device_id = ? ORDER BY key, ts"#,
         id
     )
@@ -211,6 +211,8 @@ async fn points(
             ts: r.ts,
             raw: r.raw,
             value: r.value,
+            worst: r.worst,
+            thresh: r.thresh,
             when_failed: r.when_failed,
             raw_string: r.raw_string,
         });

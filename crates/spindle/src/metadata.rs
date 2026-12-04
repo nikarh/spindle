@@ -396,6 +396,17 @@ static METADATA: LazyLock<HashMap<String, Meta>> = LazyLock::new(|| {
             },
         );
     }
+    // Scrutiny calls it "Temperature Difference" and charts the normalized value (100 minus the temperature): a
+    // temperature in °C says more.
+    if let Some(meta) = map.get_mut("ata.190") {
+        "Airflow temperature".clone_into(&mut meta.name);
+        "The disk's temperature in °C, measured where the air flows over it. Its normalized value is 100 minus the \
+         temperature, so the manufacturer's threshold is a maximum: a threshold of 45 means 55 °C. A few older disks \
+         report the temperature itself here, or the temperature minus 50."
+            .clone_into(&mut meta.description);
+        meta.display = Display::Raw;
+        meta.unit = Some("°C".to_owned());
+    }
     map
 });
 

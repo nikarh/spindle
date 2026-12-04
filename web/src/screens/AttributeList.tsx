@@ -39,6 +39,17 @@ const RANK: Record<Tone, number> = {
 }
 
 /** The value as people read it: hours as years, the unit after the number. */
+/**
+ * Airflow temperature (ATA 190) normally has 100 minus the temperature as its value, so its threshold is a maximum
+ * and its worst the hottest it has been: in °C, they say what a past threshold failure was.
+ */
+function airflowPast(a: Attribute): string | null {
+  if (a.key !== 'ata.190' || a.value === null || a.current === null) return null
+  if (a.thresh === null || a.thresh === 0 || a.worst === null) return null
+  if (Math.abs(a.value + a.current - 100) > 1) return null
+  return `Was hotter than its limit of ${String(100 - a.thresh)} °C once: ${String(100 - a.worst)} °C`
+}
+
 function humanValue(a: Attribute): string {
   if ((a.key === 'ata.9' || a.key === 'power_on_hours') && a.current !== null)
     return `${hours(a.current)} (${count(a.current)} h)`
@@ -68,7 +79,7 @@ function assess(a: Attribute, detail: DeviceDetail, now: number): { tone: Tone; 
         finding.title.startsWith(a.name) && finding.detail !== '' ? finding.detail : finding.title,
     }
   if (a.whenFailed === 'past')
-    return { tone: 'notice', text: 'Was below the manufacturer’s threshold once' }
+    return { tone: 'notice', text: airflowPast(a) ?? 'Was below the manufacturer’s threshold once' }
   const bb = detail.backblaze
   // Usage (hours, start counts) standing out is about how a disk is used, not a sign of trouble.
   const standsOut =

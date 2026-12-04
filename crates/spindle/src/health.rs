@@ -53,6 +53,8 @@ pub struct Point {
     pub ts: i64,
     pub raw: Option<i64>,
     pub value: Option<i64>,
+    pub worst: Option<i64>,
+    pub thresh: Option<i64>,
     pub when_failed: Option<String>,
     pub raw_string: Option<String>,
 }
@@ -204,24 +206,49 @@ pub fn evaluate(input: &Input) -> Vec<Finding> {
             continue;
         };
         let meta = metadata::lookup(key, input.names.get(key).map(String::as_str));
+        let airflow = (key == "ata.190").then(|| Airflow::of(latest)).flatten();
         match latest.when_failed.as_deref() {
             Some("now" | "FAILING_NOW") => findings.push(Finding {
                 level: Level::Failing,
                 key: Some(key.clone()),
-                title: format!("{} is below the manufacturer's threshold", meta.name),
-                detail: "The disk counts this attribute as failing now.".to_owned(),
+                title: airflow.map_or_else(
+                    || format!("{} is below the manufacturer's threshold", meta.name),
+                    |a| format!("Hotter than the manufacturer's limit: {} °C", a.now),
+                ),
+                detail: airflow.map_or_else(
+                    || "The disk counts this attribute as failing now.".to_owned(),
+                    |a| format!("The disk's limit is {} °C.", a.limit),
+                ),
                 since: None,
             }),
             // History, not the disk's state now: acknowledged, it stays quiet until the disk records a new failure.
             Some(_) => {
                 let since = failed_since(points);
                 if input.acknowledged.is_none_or(|ack| since > ack) {
+                    let (title, detail) = airflow.map_or_else(
+                        || {
+                            (
+                                format!("{} was below the manufacturer's threshold once", meta.name),
+                                "The disk records that this attribute failed at some time in the past; it doesn't now."
+                                    .to_owned(),
+                            )
+                        },
+                        |a| {
+                            (
+                                format!("Was hotter than the manufacturer's limit once: {} °C", a.hottest),
+                                format!(
+                                    "The disk's limit is {} °C, and the hottest it has recorded is {} °C. It is {} °C \
+                                     now: this is history, not its state now.",
+                                    a.limit, a.hottest, a.now
+                                ),
+                            )
+                        },
+                    );
                     findings.push(Finding {
                         level: Level::Notice,
                         key: Some(key.clone()),
-                        title: format!("{} was below the manufacturer's threshold once", meta.name),
-                        detail: "The disk records that this attribute failed at some time in the past; it doesn't now."
-                            .to_owned(),
+                        title,
+                        detail,
                         since: Some(since),
                     });
                 }
@@ -342,6 +369,33 @@ fn nvme(key: &str, latest: &Point, input: &Input, findings: &mut Vec<Finding>) {
             since: None,
         }),
         _ => {}
+    }
+}
+
+/// Airflow temperature (ATA 190) in °C, where the disk follows the usual convention: normalized value = 100 minus the
+/// temperature, so the threshold is a maximum and the worst value the hottest it has been.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Airflow {
+    now: i64,
+    limit: i64,
+    hottest: i64,
+}
+
+impl Airflow {
+    fn of(point: &Point) -> Option<Self> {
+        let now = point.comparable("ata.190")?;
+        let value = point.value?;
+        let thresh = point.thresh.filter(|&t| t > 0)?;
+        let worst = point.worst?;
+        // Not the convention (the raw temperature, or the temperature minus 50): the figures can't be turned into °C.
+        if (value + now - 100).abs() > 1 {
+            return None;
+        }
+        Some(Self {
+            now,
+            limit: 100 - thresh,
+            hottest: 100 - worst,
+        })
     }
 }
 
@@ -503,15 +557,65 @@ mod tests {
             raw: Some(30),
             value: Some(30),
             when_failed: Some("now".into()),
-            raw_string: None,
+            ..Point::default()
         });
         history.push(Point {
             ts: 4 * DAY,
             raw: Some(30),
             value: Some(60),
             when_failed: Some("past".into()),
-            raw_string: None,
+            ..Point::default()
         });
         assert_eq!(level(&evaluate(&i)), Level::Notice);
+    }
+
+    #[test]
+    fn airflow_temperature_in_degrees() {
+        // A Seagate disk: 37 °C now (value 63), at worst 59 °C (41), threshold 45 (55 °C).
+        let point = Point {
+            raw: Some(0x01FA_1A00_0025),
+            value: Some(63),
+            worst: Some(41),
+            thresh: Some(45),
+            raw_string: Some("37 (Min/Max 26/49 #506)".into()),
+            ..Point::default()
+        };
+        assert_eq!(
+            Airflow::of(&point),
+            Some(Airflow {
+                now: 37,
+                limit: 55,
+                hottest: 59
+            })
+        );
+        // The raw temperature as the value: not the convention.
+        let plain = Point {
+            value: Some(37),
+            ..point.clone()
+        };
+        assert_eq!(Airflow::of(&plain), None);
+
+        let mut history = BTreeMap::new();
+        history.insert(
+            "ata.190".to_owned(),
+            vec![Point {
+                ts: DAY,
+                when_failed: Some("past".into()),
+                ..point
+            }],
+        );
+        let i = Input {
+            history,
+            ..input("ata.5", &[(0, 0)], 2)
+        };
+        let finding = evaluate(&i)
+            .into_iter()
+            .find(|f| f.key.as_deref() == Some("ata.190"))
+            .unwrap();
+        assert_eq!(
+            finding.title,
+            "Was hotter than the manufacturer's limit once: 59 °C"
+        );
+        assert!(finding.detail.starts_with("The disk's limit is 55 °C"));
     }
 }
