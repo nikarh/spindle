@@ -423,3 +423,16 @@ tr[data-stands-out] td:first-child {
 tr[data-failed] td:first-child {
   box-shadow: inset 3px 0 0 var(--status-failing);
 }
+
+/* One presentation for phones, another for wider screens. */
+@media (max-width: 36em) {
+  .wideOnly {
+    display: none;
+  }
+}
+
+@media (min-width: 36.0625em) {
+  .phoneOnly {
+    display: none;
+  }
+}

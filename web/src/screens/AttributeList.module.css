@@ -1,0 +1,203 @@
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.summary {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.summary[data-tone='ok'] {
+  color: var(--status-ok);
+}
+
+.summary[data-tone='failing'] {
+  color: var(--status-failing);
+}
+
+.summary[data-tone='warning'] {
+  color: var(--status-warning);
+}
+
+.group {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-faint);
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--mantine-radius-md);
+  overflow: hidden;
+}
+
+.row {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.row[data-tone='failing'] {
+  --tone: var(--status-failing);
+}
+
+.row[data-tone='warning'] {
+  --tone: var(--status-warning);
+}
+
+.row[data-tone='notice'] {
+  --tone: var(--status-notice);
+}
+
+.row[data-tone='backblaze'] {
+  --tone: var(--accent);
+}
+
+.row[data-tone='ok'] {
+  --tone: var(--status-ok);
+}
+
+.row[data-tone='info'] {
+  --tone: var(--ink-faint);
+}
+
+.row[data-tone='failing'],
+.row[data-tone='warning'],
+.row[data-tone='notice'],
+.row[data-tone='backblaze'] {
+  box-shadow: inset 3px 0 0 var(--tone);
+}
+
+/* Name and value on one line, what it means under them; at least a thumb high. */
+.row summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 2px 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13.5px;
+}
+
+.row summary::-webkit-details-marker {
+  display: none;
+}
+
+.row summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.icon {
+  color: var(--tone);
+}
+
+.name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 520;
+}
+
+.value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.row[data-tone='ok'] .value,
+.row[data-tone='info'] .value {
+  font-weight: 450;
+  color: var(--ink-dim);
+}
+
+.chevron {
+  color: var(--ink-faint);
+  transition: transform 120ms;
+}
+
+.row details[open] .chevron {
+  transform: rotate(180deg);
+}
+
+.status {
+  grid-column: 2 / -1;
+  font-size: 12.5px;
+  color: var(--ink-dim);
+}
+
+.row[data-tone='failing'] .status,
+.row[data-tone='warning'] .status {
+  color: var(--tone);
+  font-weight: 560;
+}
+
+.more {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 12px 12px 36px;
+}
+
+.description {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-dim);
+}
+
+.numbers {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.numbers div {
+  display: contents;
+}
+
+.numbers dt {
+  color: var(--ink-faint);
+}
+
+.numbers dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--accent);
+  cursor: pointer;
+  text-align: left;
+}
+
+.fold[aria-expanded='true'] .foldChevron {
+  transform: rotate(180deg);
+}

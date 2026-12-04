@@ -14,6 +14,7 @@ import { filesystemHref } from '../lib/router'
 import { useNow } from '../lib/useNow'
 import { taskLabel } from '../lib/tasks'
 import { capitalize, overlap } from '../lib/jobs'
+import { AttributeList } from './AttributeList'
 import { BackblazeInfo, BackblazePanel } from './Backblaze'
 import { EventList } from './Events'
 import { cx } from '../lib/cx'
@@ -453,12 +454,17 @@ export function Disk({ id }: { id: number }) {
         </Section>
       </div>
       <Section title="Attributes">
-        <Attributes
-          detail={detail}
-          now={now}
-          selected={picked ?? defaultKey(detail)}
-          onPick={pick}
-        />
+        <div className={classes.wideOnly}>
+          <Attributes
+            detail={detail}
+            now={now}
+            selected={picked ?? defaultKey(detail)}
+            onPick={pick}
+          />
+        </div>
+        <div className={classes.phoneOnly}>
+          <AttributeList detail={detail} now={now} onPick={pick} />
+        </div>
       </Section>
       <Section title="Disk">
         <div className={cx('panel', classes.block)}>
