@@ -486,7 +486,7 @@ impl App {
             .await?;
             if let Some(row) = known {
                 sqlx::query!(
-                    "UPDATE scrubs SET status = 'running', paused_by = NULL, finished_at = NULL, message = NULL
+                    "UPDATE scrubs SET status = 'running', paused_by = NULL, finished_at = NULL, message = ''
                      WHERE id = ?",
                     row.id
                 )

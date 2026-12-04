@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE scrubs SET status = 'running', paused_by = NULL, finished_at = NULL, message = ''\n                     WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "7a7abf35b25bdd0e0feb4c74430b20cf7c179cb7e5709ee3dc609ae55432228c"
+}
