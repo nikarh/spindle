@@ -74,7 +74,7 @@ impl Scrubs {
             .take()
             .and_then(|h| h.join().ok())
             .unwrap_or_default();
-        let message = match stderr.trim() {
+        let message = match without_noise(&stderr).trim() {
             "" => status.to_string(),
             text => text.to_owned(),
         };
@@ -91,6 +91,16 @@ impl Scrubs {
             },
         );
     }
+}
+
+/// btrfs-progs' output without its warnings about the scrub throughput limit: it sets and resets the limit in sysfs,
+/// which only root may write, and says so on every scrub the agent's user runs. No limit is set, so nothing is lost.
+fn without_noise(stderr: &str) -> String {
+    stderr
+        .lines()
+        .filter(|line| !(line.starts_with("WARNING:") && line.contains("scrub throughput limit")))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 pub struct Service {
@@ -392,4 +402,22 @@ pub fn version() -> String {
         env!("CARGO_PKG_VERSION"),
         option_env!("SPINDLE_VERSION_SUFFIX").unwrap_or_default()
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_noise;
+
+    #[test]
+    fn drops_throughput_limit_warnings() {
+        let stderr = "WARNING: failed to set scrub throughput limit on devid 1: Permission denied
+ERROR: scrubbing /data failed for device id 1: ret=-1, errno=5 (Input/output error)
+WARNING: failed to reset scrub throughput limit on devid 1: Permission denied
+";
+        assert_eq!(
+            without_noise(stderr),
+            "ERROR: scrubbing /data failed for device id 1: ret=-1, errno=5 (Input/output error)"
+        );
+        assert_eq!(without_noise(""), "");
+    }
 }
