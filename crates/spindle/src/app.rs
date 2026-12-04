@@ -511,11 +511,18 @@ impl App {
         .await?;
         if let Some(remaining) = st.remaining {
             if running.is_empty() {
-                // Something else started it.
+                // Something else started it: its kind is in the log's entry of the test in progress.
+                let kind = st
+                    .log
+                    .iter()
+                    .find(|e| e.running)
+                    .and_then(|e| e.kind)
+                    .map_or("unknown", TestKind::as_str);
                 sqlx::query!(
                     "INSERT INTO self_tests (device_id, kind, origin, started_at, status, remaining, lifetime_hours)
-                     VALUES (?, 'unknown', 'drive', ?, 'running', ?, ?)",
+                     VALUES (?, ?, 'drive', ?, 'running', ?, ?)",
                     id,
+                    kind,
                     ts,
                     remaining,
                     poh
@@ -811,7 +818,7 @@ impl App {
         range: Option<(i64, i64)>,
         pass: Option<i64>,
     ) -> Result<(), String> {
-        let (name, poh) = {
+        let (name, poh, sectors) = {
             let runtime = self.runtime();
             let (name, disk) = runtime
                 .disks
@@ -821,7 +828,7 @@ impl App {
             if disk.testing {
                 return Err("a self-test is running on this disk".to_owned());
             }
-            (name.clone(), disk.power_on_hours)
+            (name.clone(), disk.power_on_hours, disk.sectors)
         };
         // Not on a disk a scrub reads (a short test is short enough).
         if kind != TestKind::Short
@@ -835,7 +842,19 @@ impl App {
             TestKind::Selective => crate::agent::TestKind::Selective,
         };
         let answer = self.agent.start_test(&name, wire, range).await?;
-        smart::check(&answer)?;
+        if let Err(e) = smart::check(&answer) {
+            // A test started outside Spindle since the disk was last read (smartctl won't abort it): read it now, so
+            // it shows.
+            self.read_disk(&name, sectors, Some(device_id), false).await;
+            let testing = self.runtime().disks.get(&name).is_some_and(|d| d.testing);
+            self.notify();
+            return Err(if testing {
+                "a self-test is already running on this disk, started outside Spindle: it shows now"
+                    .to_owned()
+            } else {
+                e
+            });
+        }
         let ts = now();
         let kind = kind.as_str();
         let (first, last) = (range.map(|r| r.0), range.map(|r| r.1));
