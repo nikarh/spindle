@@ -191,6 +191,13 @@ impl Service {
                     .and_then(|disk| self.smartctl(&disk, &["-x", "-n", "standby"]))
                     .map(|output| Output { output }),
             ),
+            Method::ReadProgress { disk } => reply(
+                self.disk(&disk)
+                    .and_then(|disk| {
+                        self.smartctl(&disk, &["-n", "standby", "-c", "-l", "selective"])
+                    })
+                    .map(|output| Output { output }),
+            ),
             Method::StartTest {
                 disk,
                 kind,

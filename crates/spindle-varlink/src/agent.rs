@@ -153,6 +153,8 @@ pub enum Method {
     Inventory {},
     #[serde(rename = "io.spindle.Agent.ReadSmart")]
     ReadSmart { disk: String },
+    #[serde(rename = "io.spindle.Agent.ReadProgress")]
+    ReadProgress { disk: String },
     #[serde(rename = "io.spindle.Agent.StartTest")]
     StartTest {
         disk: String,
@@ -188,6 +190,7 @@ impl Method {
     pub const NAMES: &[&str] = &[
         "io.spindle.Agent.Inventory",
         "io.spindle.Agent.ReadSmart",
+        "io.spindle.Agent.ReadProgress",
         "io.spindle.Agent.StartTest",
         "io.spindle.Agent.AbortTest",
         "io.spindle.Agent.StartScrub",
@@ -347,6 +350,13 @@ impl Client {
 
     pub fn read_smart(&self, disk: &str) -> Result<String, Error> {
         self.call::<Output>(&Method::ReadSmart {
+            disk: disk.to_owned(),
+        })
+        .map(|o| o.output)
+    }
+
+    pub fn read_progress(&self, disk: &str) -> Result<String, Error> {
+        self.call::<Output>(&Method::ReadProgress {
             disk: disk.to_owned(),
         })
         .map(|o| o.output)

@@ -59,6 +59,10 @@ method Inventory() -> (disks: []Disk, filesystems: []Filesystem)
 # smartctl --json=c -x -n standby: a sleeping disk isn't woken. Its output, as is.
 method ReadSmart(disk: string) -> (output: string)
 
+# smartctl --json=c -n standby -c -l selective: only how far a running self-test has got, cheap enough to ask every
+# few seconds. Its output, as is.
+method ReadProgress(disk: string) -> (output: string)
+
 # smartctl -t: short, long, or a selective test of sectors first..=last. Its output, as is.
 method StartTest(disk: string, kind: (short, long, selective), first: ?int, last: ?int) -> (output: string)
 

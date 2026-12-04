@@ -17,6 +17,8 @@ use crate::smart::{self, Report, State, TestKind};
 
 /// How often a disk running a self-test is read, for its progress.
 const TEST_POLL: Duration = Duration::from_mins(5);
+/// How often a running self-test's progress is read (only that, not the whole report).
+const PROGRESS_POLL: Duration = Duration::from_secs(5);
 /// How long a task that failed to start, or a scrub that ended early, waits before the schedule tries it again.
 pub const RETRY: i64 = 6 * 3600;
 
@@ -127,6 +129,67 @@ impl App {
         tokio::spawn(async move { poll.poll_loop().await });
         let schedule = Arc::clone(self);
         tokio::spawn(async move { schedule.schedule_loop().await });
+        let progress = Arc::clone(self);
+        tokio::spawn(async move { progress.progress_loop().await });
+    }
+
+    /// While a self-test runs, reads how far it has got every few seconds; when one ends, reads the disks at once to
+    /// record its result.
+    async fn progress_loop(self: Arc<Self>) {
+        loop {
+            tokio::time::sleep(PROGRESS_POLL).await;
+            let testing: Vec<(String, i64)> = self
+                .runtime()
+                .disks
+                .iter()
+                .filter(|(_, d)| d.testing && d.state == "ok")
+                .filter_map(|(name, d)| d.id.map(|id| (name.clone(), id)))
+                .collect();
+            let (mut changed, mut ended) = (false, false);
+            for (name, id) in testing {
+                let report = self
+                    .agent
+                    .read_progress(&name)
+                    .await
+                    .map_err(String::from)
+                    .and_then(|output| smart::parse(&output));
+                match report {
+                    Ok(report) if report.state == State::Ok => match report.self_test.remaining {
+                        Some(remaining) => {
+                            changed |= self
+                                .note_progress(id, remaining, report.self_test.position)
+                                .await;
+                        }
+                        None => ended = true,
+                    },
+                    // Asleep or unreadable: the full reading deals with it.
+                    Ok(_) => {}
+                    Err(e) => {
+                        tracing::debug!(name, error = %e, "Reading a self-test's progress failed");
+                    }
+                }
+            }
+            if ended {
+                self.wake();
+            } else if changed {
+                self.notify();
+            }
+        }
+    }
+
+    /// Stores how far a disk's running self-test has got. `true` if that changed.
+    async fn note_progress(&self, device_id: i64, remaining: i64, position: Option<i64>) -> bool {
+        sqlx::query!(
+            "UPDATE self_tests SET remaining = ?1, position = COALESCE(?2, position)
+             WHERE device_id = ?3 AND status = 'running'
+               AND (remaining IS NOT ?1 OR position IS NOT COALESCE(?2, position))",
+            remaining,
+            position,
+            device_id
+        )
+        .execute(&self.pool)
+        .await
+        .is_ok_and(|done| done.rows_affected() > 0)
     }
 
     async fn poll_loop(self: Arc<Self>) {
@@ -768,7 +831,7 @@ impl App {
 
     /// Records how far the running selective self-test of a disk has read, as the disk says now.
     async fn note_position(&self, device_id: i64, name: &str) {
-        let position = match self.agent.read_smart(name).await {
+        let position = match self.agent.read_progress(name).await {
             Ok(output) => smart::parse(&output)
                 .ok()
                 .and_then(|report| report.self_test.position),

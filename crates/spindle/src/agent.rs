@@ -157,6 +157,11 @@ impl Agent {
         self.call(move |c| c.read_smart(&disk)).await
     }
 
+    pub async fn read_progress(&self, disk: &str) -> Result<String, CallError> {
+        let disk = disk.to_owned();
+        self.call(move |c| c.read_progress(&disk)).await
+    }
+
     pub async fn start_test(
         &self,
         disk: &str,
