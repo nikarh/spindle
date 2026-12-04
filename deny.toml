@@ -22,7 +22,7 @@ ignore = []
 [licenses]
 version = 2
 confidence-threshold = 0.93
-# ISC: ring, rustls-webpki, untrusted (TLS for notifications); CDLA-Permissive-2.0: webpki-roots (Mozilla's CA
+# ISC: aws-lc-rs, rustls-webpki, untrusted (TLS for notifications); CDLA-Permissive-2.0: webpki-roots (Mozilla's CA
 # certificates, as data).
 allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "Unicode-3.0", "Zlib", "ISC", "CDLA-Permissive-2.0"]
 
@@ -36,7 +36,6 @@ skip = [
   { crate = "block-buffer@0.10.4", reason = "sha1 0.10 (axum, tungstenite) is behind sha2 0.11 (sqlx-core)" },
   { crate = "crypto-common@0.1.7", reason = "sha1 0.10 (axum, tungstenite) is behind sha2 0.11 (sqlx-core)" },
   { crate = "cpufeatures@0.2.17", reason = "sha1 0.10 (axum, tungstenite) is behind sha2 0.11 (sqlx-core)" },
-  { crate = "getrandom@0.2.17", reason = "ring 0.17 (rustls) is behind getrandom 0.3 (rand, via tungstenite)" },
 ]
 # Lint level for when a crate version requirement is `*`
 wildcards = "deny"

@@ -348,16 +348,11 @@ pub struct Client {
 impl Client {
     pub fn new(settings: &Settings, retries: Vec<Duration>) -> Self {
         let tls = settings.endpoint.tls.then(|| {
-            // The image has no CA store of its own: Mozilla's roots are built in. ring rather than aws-lc-rs keeps
-            // the static build simple; what it lacks (post-quantum key exchange) doesn't matter for a notification.
+            // The image has no CA store of its own: Mozilla's roots are built in.
             let roots = rustls::RootCertStore {
                 roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
             };
-            #[allow(
-                deprecated,
-                reason = "ring has no post-quantum key exchange: fine for notifications"
-            )]
-            let provider = rustls::crypto::ring::default_provider();
+            let provider = rustls::crypto::aws_lc_rs::default_provider();
             let config = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
                 .with_safe_default_protocol_versions()
                 .map(|b| b.with_root_certificates(roots).with_no_client_auth());
