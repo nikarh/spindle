@@ -1,3 +1,4 @@
-# The group whose members may call the agent (/usr/lib/sysusers.d/spindle-agent.conf): give it to Spindle's container
-# with group_add.
+# The agent's own user (it doesn't run as root), and the group whose members may call it
+# (/usr/lib/sysusers.d/spindle-agent.conf): give the group to Spindle's container with group_add.
+u spindle-agent - "Spindle's host agent" - -
 g spindle -

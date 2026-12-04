@@ -53,7 +53,7 @@ self-test fails, or the disk itself says it is failing.
 
 Spindle is two programs:
 
-- **`spindle-agent`** runs on the host as root (with only the capabilities smartctl and btrfs need). It is small
+- **`spindle-agent`** runs on the host as its own user, with only the two capabilities smartctl and btrfs need. It is small
   and keeps no state: it answers a fixed set of calls on a unix socket, `/run/spindle/agent.sock`. It lists the
   disks and btrfs filesystems, reads a disk's SMART data, starts and aborts self-tests, and starts, cancels and
   reports btrfs scrubs. It decides nothing.
@@ -93,9 +93,12 @@ files from `dist/`:
 
 Then run `systemd-sysusers`, `systemd-tmpfiles --create` and `systemctl enable --now spindle-agent`.
 
-The unit runs the agent as root with a reduced set of capabilities (`CAP_SYS_ADMIN` and `CAP_SYS_RAWIO` for SMART
-commands and scrubs), access to disk devices only, no network, and a read-only system apart from `/run/spindle` and
-`/var/lib/btrfs` (btrfs-progs' scrub status files). A scrub runs as the agent's child: stopping the agent cancels
+The unit runs the agent as its own user, `spindle-agent`, not root. It is in the `disk` group (to open the disks)
+and has two capabilities: `CAP_SYS_RAWIO` for SMART commands and self-tests, and `CAP_SYS_ADMIN`, which the kernel
+requires for btrfs scrubs and NVMe admin commands. It has no network and access to disk devices only; `/usr`, `/boot`
+and `/etc` are read-only to it, and file permissions keep it out of everything else. The rest of the system stays
+writable as far as the sandbox goes, because a scrub that repairs needs its filesystem mounted read-write: the agent
+scrubs through a read-write mount of each filesystem. A scrub runs as the agent's child: stopping the agent cancels
 it, and the server resumes it.
 
 ### The server

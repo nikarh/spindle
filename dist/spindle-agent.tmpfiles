@@ -1,5 +1,6 @@
-# Where the agent's socket goes (/usr/lib/tmpfiles.d/spindle-agent.conf): only the spindle group's members may enter,
-# and what is made in it belongs to that group (setgid).
-d /run/spindle 2770 root spindle -
-# btrfs-progs keeps scrub status files here; it can't make the directory itself under the unit's ProtectSystem.
+# Where the agent's socket goes (/usr/lib/tmpfiles.d/spindle-agent.conf): the agent's user makes the socket, only the
+# spindle group's members may enter, and what is made in it belongs to that group (setgid). It stays when the agent
+# stops, so that the server's bind mount of it keeps working across restarts.
+d /run/spindle 2770 spindle-agent spindle -
+# btrfs-progs writes scrub status files here; the unit mounts the agent's own state directory over it.
 d /var/lib/btrfs 0755 root root -

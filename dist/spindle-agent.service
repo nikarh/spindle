@@ -11,11 +11,17 @@ RestartSec=5s
 # A scrub (btrfs scrub -B) runs as the agent's child: stopping the agent cancels it, and the server resumes it.
 KillMode=control-group
 
-# root, but with only what smartctl and btrfs need: raw disk commands (SMART, self-tests) and the scrub ioctls.
-CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_RAWIO CAP_DAC_OVERRIDE CAP_CHOWN CAP_FOWNER
-# /run/spindle (spindle-agent.tmpfiles: root:spindle, 2770) holds the socket. /var/lib/btrfs holds btrfs-progs' scrub
-# status files.
-ReadWritePaths=/run/spindle -/var/lib/btrfs
+# Its own user, not root: file permissions keep it out of everything that isn't its own. The disk group opens the
+# disks' block devices; CAP_SYS_RAWIO lets smartctl send ATA and SCSI commands to them, and CAP_SYS_ADMIN is what the
+# kernel asks for btrfs scrubs and NVMe admin commands.
+User=spindle-agent
+Group=spindle-agent
+SupplementaryGroups=disk
+AmbientCapabilities=CAP_SYS_RAWIO CAP_SYS_ADMIN
+CapabilityBoundingSet=CAP_SYS_RAWIO CAP_SYS_ADMIN
+# btrfs-progs' scrub status files go to /var/lib/btrfs; here that is the agent's own directory (/var/lib/spindle-agent).
+StateDirectory=spindle-agent
+BindPaths=/var/lib/spindle-agent:/var/lib/btrfs
 # The disks themselves (and the usual /dev/null and the like, which `closed` keeps).
 DevicePolicy=closed
 DeviceAllow=block-sd rw
@@ -31,7 +37,9 @@ PrivateNetwork=yes
 IPAddressDeny=any
 RestrictAddressFamilies=AF_UNIX
 NoNewPrivileges=yes
-ProtectSystem=strict
+# Not `strict`: a scrub that repairs needs its filesystem mounted writable, as the agent sees it. /usr, /boot and /etc
+# stay read-only; the rest is closed to the agent's user by file permissions.
+ProtectSystem=full
 ProtectHome=read-only
 PrivateTmp=yes
 ProtectKernelModules=yes
