@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use sqlx::SqlitePool;
 
-use spindle_varlink::agent::{AgentError, Exit};
+use spindle_varlink::agent::{AgentError, Exit, ScrubLog};
 
 use crate::agent::{CallError, Filesystem, ScrubFile, ScrubState};
 use crate::api::ScrubErrors;
@@ -323,8 +323,10 @@ impl App {
         since: Option<i64>,
     ) -> bool {
         let mut wait = Duration::from_secs(2);
-        // The kernel's last progress of a scrub something else runs: what it got to once it is over.
+        // The kernel's last progress, and when it was seen: what the scrub got to once it is over, and since when the
+        // kernel's log has its end.
         let mut last: Option<ScrubFile> = None;
+        let mut last_seen = now();
         loop {
             tokio::time::sleep(wait).await;
             wait = SCRUB_POLL;
@@ -353,21 +355,14 @@ impl App {
                 .filter(|f| own && since.is_none_or(|since| f.started() >= since - 5));
             // Running: the agent's `btrfs scrub`, or the kernel's scrub (an agent's restart leaves it running).
             if state.running || state.kernel.is_some() {
-                let kernel_bytes = state.kernel.as_ref().map_or(0, ScrubFile::bytes_done);
-                if let Some(progress) = file.as_ref().or(state.kernel.as_ref()) {
+                if let Some(progress) = further(file.as_ref(), state.kernel.as_ref()) {
                     let (errors, per_device) = scrub_errors(progress);
-                    // The kernel counts from the last resume, btrfs-progs from the start: whichever is further
-                    // (btrfs-progs' file stands still once its process is gone).
-                    let bytes = file
-                        .as_ref()
-                        .map_or(0, ScrubFile::bytes_done)
-                        .max(kernel_bytes);
                     let _ = update_scrub(
                         &self.pool,
                         scrub_id,
                         "running",
                         None,
-                        bytes,
+                        progress.bytes_done(),
                         &errors,
                         &per_device,
                         None,
@@ -375,18 +370,32 @@ impl App {
                     .await;
                     self.notify();
                 }
-                if !own {
+                if state.kernel.is_some() {
                     last = state.kernel;
+                    last_seen = now();
                 }
                 continue;
             }
             let stop = self.runtime().scrubs.get(&fs_id).and_then(|w| w.stop);
-            let (outcome, resume) = if own {
-                outcome(file.as_ref(), state.exited.as_ref(), stop, origin)
-            } else {
-                (external_outcome(last.as_ref(), stop), false)
+            // btrfs-progs recorded how it ended, or the agent saw its `btrfs scrub` end.
+            let recorded = state.exited.is_some()
+                || file.as_ref().is_some_and(|f| f.finished() || f.canceled());
+            // Else the kernel's log says, for every device the kernel was seen scrubbing.
+            let logged = last.as_ref().and_then(|last| {
+                kernel_end(&state.kernel_log, last.devices.keys(), last_seen - 30)
+                    .map(|status| as_recorded(further(file.as_ref(), Some(last)), status))
+            });
+            let (outcome, resume, file) = match logged {
+                Some((logged, exit)) if !(own && recorded) => {
+                    let (o, resume) = outcome(Some(&logged), exit.as_ref(), stop, origin);
+                    (o, resume, Some(logged))
+                }
+                _ if own => {
+                    let (o, resume) = outcome(file.as_ref(), state.exited.as_ref(), stop, origin);
+                    (o, resume, file)
+                }
+                _ => (external_outcome(last.as_ref(), stop), false, last),
             };
-            let file = file.or(last);
             let errors = file.as_ref().map_or_default(scrub_errors).0;
             tracing::info!(
                 fsid,
@@ -510,6 +519,7 @@ impl App {
             id
         } else {
             let used = fs.used;
+            let ts = kernel_start(&state.kernel_log).unwrap_or(ts);
             let id = sqlx::query_scalar!(
                 r#"INSERT INTO scrubs (filesystem_id, origin, started_at, status, bytes_total)
                    VALUES (?, 'external', ?, 'running', ?) RETURNING id AS "id!""#,
@@ -576,8 +586,79 @@ impl App {
     }
 }
 
+/// Of btrfs-progs' file and the kernel's progress, the one further along: btrfs-progs counts from the scrub's start
+/// (the kernel from its last resume), but its file stands still once its process is gone.
+fn further<'a>(
+    file: Option<&'a ScrubFile>,
+    kernel: Option<&'a ScrubFile>,
+) -> Option<&'a ScrubFile> {
+    match (file, kernel) {
+        (Some(f), Some(k)) => Some(if k.bytes_done() > f.bytes_done() {
+            k
+        } else {
+            f
+        }),
+        (f, k) => f.or(k),
+    }
+}
+
+/// How the kernel's log says a scrub ended: the status of every device's end since `since` (0 when all finished,
+/// else a cancel's or a failure's), or `None` while one is missing.
+fn kernel_end<'a>(
+    log: &[ScrubLog],
+    devids: impl Iterator<Item = &'a String>,
+    since: i64,
+) -> Option<i64> {
+    let mut statuses = Vec::new();
+    for devid in devids {
+        let devid: i64 = devid.parse().ok()?;
+        let status = log
+            .iter()
+            .filter(|l| l.devid == devid && l.at >= since)
+            .find_map(|l| l.status)?;
+        statuses.push(status);
+    }
+    if statuses.is_empty() {
+        return None;
+    }
+    Some(if statuses.iter().all(|s| *s == 0) {
+        0
+    } else if statuses.contains(&ECANCELED) {
+        ECANCELED
+    } else {
+        statuses.into_iter().find(|s| *s != 0).unwrap_or_default()
+    })
+}
+
+/// `-ECANCELED`: the status of a scrub's end when it was canceled.
+const ECANCELED: i64 = -125;
+
+/// A scrub's end as btrfs-progs would have recorded it, from its last progress and the kernel's status: finished, or
+/// canceled, or failed (`btrfs scrub`'s exit says why).
+fn as_recorded(progress: Option<&ScrubFile>, status: i64) -> (ScrubFile, Option<Exit>) {
+    let mut file = progress.cloned().unwrap_or_default();
+    for device in file.devices.values_mut() {
+        device.finished = true;
+        device.canceled = status != 0;
+    }
+    let exit = (status != 0 && status != ECANCELED).then(|| Exit {
+        success: false,
+        message: format!("the kernel ended the scrub with status {status}"),
+    });
+    (file, exit)
+}
+
+/// When a scrub something else runs started, from the kernel's log: its devices' latest starts.
+fn kernel_start(log: &[ScrubLog]) -> Option<i64> {
+    log.iter()
+        .filter(|l| l.status.is_none())
+        .map(|l| l.at)
+        .min()
+}
+
 /// What an external scrub's row says once it is over.
-const EXTERNAL_END: &str = "Run outside Spindle: `btrfs scrub status` says how it ended";
+const EXTERNAL_END: &str =
+    "Run outside Spindle, and how it ended isn't in the kernel's log any more";
 
 /// Which of a filesystem's scrubs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -933,6 +1014,41 @@ mod tests {
         // Resumed by the schedule when its hours begin, or after the agent restarted: it stays what it was.
         assert_eq!(resumed_origin("schedule", false), "schedule");
         assert_eq!(resumed_origin("manual", false), "manual");
+    }
+
+    #[test]
+    fn how_the_kernel_says_a_scrub_ended() {
+        let log = |devid, at, status| ScrubLog { devid, at, status };
+        let devids = ["1".to_owned(), "2".to_owned()];
+        let finished = [log(1, 90, None), log(1, 110, Some(0)), log(2, 120, Some(0))];
+        assert_eq!(kernel_end(&finished, devids.iter(), 100), Some(0));
+        // An end from before (a pause) doesn't count; one device not ended yet: not known.
+        let half = [log(1, 50, Some(ECANCELED)), log(2, 120, Some(0))];
+        assert_eq!(kernel_end(&half, devids.iter(), 100), None);
+        let canceled = [log(1, 110, Some(0)), log(2, 120, Some(ECANCELED))];
+        assert_eq!(kernel_end(&canceled, devids.iter(), 100), Some(ECANCELED));
+        let failed = [log(1, 110, Some(-5)), log(2, 120, Some(0))];
+        assert_eq!(kernel_end(&failed, devids.iter(), 100), Some(-5));
+
+        // As btrfs-progs would have recorded it: finished counts as a finished scrub.
+        let (done, exit) = as_recorded(Some(&file(false, false, 0)), 0);
+        let (o, resume) = outcome(Some(&done), exit.as_ref(), None, "manual");
+        assert_eq!((o.status, resume), ("finished", false));
+        let (stopped, exit) = as_recorded(Some(&file(false, false, 0)), ECANCELED);
+        assert_eq!(
+            outcome(Some(&stopped), exit.as_ref(), None, "manual")
+                .0
+                .status,
+            "canceled"
+        );
+        let (broke, exit) = as_recorded(Some(&file(false, false, 0)), -5);
+        assert_eq!(
+            outcome(Some(&broke), exit.as_ref(), None, "manual")
+                .0
+                .status,
+            "failed"
+        );
+        assert_eq!(kernel_start(&finished), Some(90));
     }
 
     #[test]

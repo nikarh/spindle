@@ -41,6 +41,7 @@ Usage: spindle-agent [options]
   --mountinfo PATH     mountinfo (/proc/self/mountinfo)
   --dev PATH           Device nodes (/dev)
   --btrfs-status PATH  btrfs-progs' scrub status files (/var/lib/btrfs)
+  --kmsg PATH          The kernel's log (/dev/kmsg)
 ";
 
 struct Args {
@@ -76,6 +77,7 @@ fn parse_args() -> Result<Option<Args>, String> {
             "--mountinfo" => args.paths.mountinfo = value,
             "--dev" => args.paths.dev = value,
             "--btrfs-status" => args.paths.status_dir = value,
+            "--kmsg" => args.paths.kmsg = value,
             _ => return Err(format!("unknown option {flag} (see --help)")),
         }
     }

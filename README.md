@@ -132,8 +132,9 @@ Install the binary (`spindle-agent-x86_64`) as `/usr/bin/spindle-agent`, then in
 Then run `systemd-sysusers`, `systemd-tmpfiles --create` and `systemctl enable --now spindle-agent`.
 
 The unit runs the agent as its own user, `spindle-agent`, not root. It is in the `disk` group (to open the disks)
-and has two capabilities: `CAP_SYS_RAWIO` for SMART commands and self-tests, and `CAP_SYS_ADMIN`, which the kernel
-requires for btrfs scrubs and NVMe admin commands. It has no network and access to disk devices only; `/usr`, `/boot`
+and has three capabilities: `CAP_SYS_RAWIO` for SMART commands and self-tests, `CAP_SYS_ADMIN`, which the kernel
+requires for btrfs scrubs and NVMe admin commands, and `CAP_SYSLOG`, to read in the kernel's log how a scrub ended
+that btrfs-progs didn't record. It has no network and access to disk devices and `/dev/kmsg` (read-only) only; `/usr`, `/boot`
 and `/etc` are read-only to it, and file permissions keep it out of everything else. The rest of the system stays
 writable as far as the sandbox goes, because a scrub that repairs needs its filesystem mounted read-write: the agent
 scrubs through a read-write mount of each filesystem. A scrub runs as the agent's child and goes on when the agent

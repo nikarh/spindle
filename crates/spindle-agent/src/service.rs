@@ -393,13 +393,15 @@ impl Service {
                 fsid: fsid.to_owned(),
             });
         }
+        let kernel = self.paths.kernel_scrub(fsid);
         let mut scrubs = self.scrubs();
         scrubs.reap();
         Ok(ScrubState {
             running: scrubs.running.contains_key(fsid),
             exited: scrubs.exited.get(fsid).cloned(),
             file: self.paths.scrub_file(fsid),
-            kernel: self.paths.kernel_scrub(fsid),
+            kernel_log: self.paths.scrub_log(fsid),
+            kernel,
         })
     }
 }

@@ -19,8 +19,9 @@ KillMode=process
 User=spindle-agent
 Group=spindle-agent
 SupplementaryGroups=disk
-AmbientCapabilities=CAP_SYS_RAWIO CAP_SYS_ADMIN
-CapabilityBoundingSet=CAP_SYS_RAWIO CAP_SYS_ADMIN
+# CAP_SYSLOG reads the kernel's log (/dev/kmsg, read-only below): how a scrub ended that btrfs-progs didn't record.
+AmbientCapabilities=CAP_SYS_RAWIO CAP_SYS_ADMIN CAP_SYSLOG
+CapabilityBoundingSet=CAP_SYS_RAWIO CAP_SYS_ADMIN CAP_SYSLOG
 # btrfs-progs' scrub status files go to /var/lib/btrfs; here that is the agent's own directory (/var/lib/spindle-agent).
 StateDirectory=spindle-agent
 BindPaths=/var/lib/spindle-agent:/var/lib/btrfs
@@ -33,6 +34,7 @@ DeviceAllow=block-nvme rw
 DeviceAllow=char-sg rw
 DeviceAllow=char-bsg rw
 DeviceAllow=/dev/btrfs-control rw
+DeviceAllow=/dev/kmsg r
 
 # Only its unix socket: no network at all.
 PrivateNetwork=yes
@@ -45,7 +47,6 @@ ProtectSystem=full
 ProtectHome=read-only
 PrivateTmp=yes
 ProtectKernelModules=yes
-ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes

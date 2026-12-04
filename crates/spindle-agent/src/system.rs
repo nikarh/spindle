@@ -7,7 +7,7 @@ use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
-use spindle_varlink::agent::{DeviceScrub, Disk, Filesystem, Member, ScrubFile};
+use spindle_varlink::agent::{DeviceScrub, Disk, Filesystem, Member, ScrubFile, ScrubLog};
 
 /// Where the system's files and programs are, so development can point elsewhere.
 #[derive(Debug, Clone)]
@@ -18,6 +18,7 @@ pub struct Paths {
     pub status_dir: PathBuf,
     pub smartctl: PathBuf,
     pub btrfs: PathBuf,
+    pub kmsg: PathBuf,
 }
 
 impl Default for Paths {
@@ -29,6 +30,7 @@ impl Default for Paths {
             status_dir: PathBuf::from("/var/lib/btrfs"),
             smartctl: PathBuf::from("smartctl"),
             btrfs: PathBuf::from("btrfs"),
+            kmsg: PathBuf::from("/dev/kmsg"),
         }
     }
 }
@@ -274,6 +276,31 @@ impl Paths {
         (!devices.is_empty()).then_some(ScrubFile { devices, updated })
     }
 
+    /// The latest start and end of each device's scrub of a filesystem in the kernel's log (`/dev/kmsg`, which
+    /// `CAP_SYSLOG` reads): `BTRFS info (device sda): scrub: finished on devid 1 with status: 0`. The kernel names the
+    /// filesystem by one of its devices.
+    pub fn scrub_log(&self, fsid: &str) -> Vec<ScrubLog> {
+        let names: Vec<String> = Self::devices(&self.sysfs.join("fs/btrfs").join(fsid))
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        if names.is_empty() {
+            return Vec::new();
+        }
+        let mut latest: BTreeMap<(i64, bool), ScrubLog> = BTreeMap::new();
+        for (usec, message) in kmsg_records(&self.kmsg) {
+            let Some((device, devid, status)) = parse_scrub_message(&message) else {
+                continue;
+            };
+            if !names.contains(&device) {
+                continue;
+            }
+            let at = boot_unix() + usec / 1_000_000;
+            latest.insert((devid, status.is_some()), ScrubLog { devid, at, status });
+        }
+        latest.into_values().collect()
+    }
+
     /// What btrfs-progs last wrote of a filesystem's scrub, if anything.
     pub fn scrub_file(&self, fsid: &str) -> Option<ScrubFile> {
         let path = self.status_dir.join(format!("scrub.status.{fsid}"));
@@ -327,6 +354,83 @@ fn scrub_progress(dir: &File, devid: u64) -> Option<DeviceScrub> {
         unverified_errors: p(14),
         ..DeviceScrub::default()
     })
+}
+
+/// Every record of the kernel's log: microseconds since boot, and the message. Read without waiting (`O_NONBLOCK`):
+/// each read is one record, until none is left. Nothing when it can't be read.
+fn kmsg_records(path: &Path) -> Vec<(i64, String)> {
+    use std::io::Read as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let Ok(mut file) = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+    else {
+        return Vec::new();
+    };
+    let mut records = Vec::new();
+    let mut buf = vec![0u8; 8192];
+    loop {
+        match file.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                let text = String::from_utf8_lossy(buf.get(..n).unwrap_or_default());
+                // `prio,seq,usec,flags;message`, then continuation lines.
+                let Some((head, message)) = text.split_once(';') else {
+                    continue;
+                };
+                let Some(usec) = head.split(',').nth(2).and_then(|u| u.parse().ok()) else {
+                    continue;
+                };
+                records.push((usec, message.lines().next().unwrap_or_default().to_owned()));
+            }
+            // Overwritten while being read: the next read goes on with the oldest left.
+            Err(e) if e.raw_os_error() == Some(libc::EPIPE) => {}
+            Err(_) => break,
+        }
+    }
+    records
+}
+
+/// When the host booted, unix seconds: the kernel's log counts from then (`CLOCK_MONOTONIC`).
+#[allow(unsafe_code)]
+fn boot_unix() -> i64 {
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `ts` is a valid timespec for clock_gettime to fill in.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut ts) };
+    let now = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_secs()).ok())
+        .unwrap_or_default();
+    now - ts.tv_sec
+}
+
+/// `BTRFS info (device sda): scrub: started on devid 1`, or `... finished on devid 1 with status: 0`, or `... not
+/// finished on devid 2 with status: -125`: the device the kernel names the filesystem by, the devid, and an end's
+/// status.
+fn parse_scrub_message(message: &str) -> Option<(String, i64, Option<i64>)> {
+    let rest = message.strip_prefix("BTRFS ")?;
+    let rest = &rest[rest.find("(device ")? + "(device ".len()..];
+    let close = rest.find(')')?;
+    // `(device sda)`, or with the filesystem's state: `(device sda state E)`.
+    let device = rest.get(..close)?.split(' ').next()?.to_owned();
+    let what = rest.get(close..)?.split_once("scrub: ")?.1;
+    if let Some(devid) = what.strip_prefix("started on devid ") {
+        return Some((device, devid.trim().parse().ok()?, None));
+    }
+    let what = what.strip_prefix("not ").unwrap_or(what);
+    let (devid, status) = what
+        .strip_prefix("finished on devid ")?
+        .split_once(" with status: ")?;
+    Some((
+        device,
+        devid.trim().parse().ok()?,
+        Some(status.trim().parse().ok()?),
+    ))
 }
 
 /// `key value` lines, as in `error_stats`.
@@ -472,6 +576,31 @@ fn parse_status(text: &str, fsid: &str) -> BTreeMap<String, DeviceScrub> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scrub_messages() {
+        assert_eq!(
+            parse_scrub_message("BTRFS info (device sda): scrub: started on devid 2"),
+            Some(("sda".to_owned(), 2, None))
+        );
+        assert_eq!(
+            parse_scrub_message(
+                "BTRFS info (device sdb2): scrub: finished on devid 1 with status: 0"
+            ),
+            Some(("sdb2".to_owned(), 1, Some(0)))
+        );
+        assert_eq!(
+            parse_scrub_message(
+                "BTRFS info (device sdc state E): scrub: not finished on devid 2 with status: -125"
+            ),
+            Some(("sdc".to_owned(), 2, Some(-125)))
+        );
+        assert_eq!(
+            parse_scrub_message("BTRFS info (device sda): balance: started"),
+            None
+        );
+        assert_eq!(parse_scrub_message("usb 1-1: new device"), None);
+    }
 
     const STATUS: &str = "scrub status:1
 00000000-0000-4000-8000-000000000001:1|data_extents_scrubbed:201999780|tree_extents_scrubbed:1089572|data_bytes_scrubbed:12612530601984|tree_bytes_scrubbed:17851547648|read_errors:0|csum_errors:2|verify_errors:0|no_csum:4055842|csum_discards:0|super_errors:0|malloc_errors:0|uncorrectable_errors:0|corrected_errors:2|last_physical:12708267032576|t_start:1775679983|t_resumed:0|duration:76185|canceled:0|finished:1

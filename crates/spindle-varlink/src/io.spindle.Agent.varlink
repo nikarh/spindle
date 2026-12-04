@@ -54,7 +54,13 @@ type Exit (success: bool, message: string)
 # running: a scrub the agent started runs now (one it started before it restarted is in kernel and file only).
 # exited: how the last one it ran ended. kernel: the progress of the scrub the kernel runs now, whoever started it,
 # since it last started or resumed (devices only, no times); none when it runs none.
-type ScrubState (running: bool, exited: ?Exit, file: ?ScrubFile, kernel: ?ScrubFile)
+# What the kernel logged of a device's scrub: when (unix seconds), and for an end its status (0 finished, -125
+# canceled, another errno failed); a start has none.
+type ScrubLog (devid: int, at: int, status: ?int)
+
+# kernel_log: the latest start and the latest end of each device's scrub in the kernel's log: when a scrub something
+# else runs started, and how a scrub ended that btrfs-progs didn't record.
+type ScrubState (running: bool, exited: ?Exit, file: ?ScrubFile, kernel: ?ScrubFile, kernel_log: ?[]ScrubLog)
 
 method Inventory() -> (disks: []Disk, filesystems: []Filesystem)
 

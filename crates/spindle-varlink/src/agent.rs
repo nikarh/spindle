@@ -140,6 +140,20 @@ pub struct ScrubState {
     /// only, without times); `None` when it runs none.
     #[serde(default)]
     pub kernel: Option<ScrubFile>,
+    /// The latest start and the latest end of each device's scrub in the kernel's log: when a scrub something else
+    /// runs started, and how a scrub ended that btrfs-progs didn't record (its process was gone).
+    #[serde(default)]
+    pub kernel_log: Vec<ScrubLog>,
+}
+
+/// What the kernel logged of a device's scrub.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScrubLog {
+    pub devid: i64,
+    /// Unix seconds.
+    pub at: i64,
+    /// For an end, its status: 0 finished, -125 (`ECANCELED`) canceled, another errno failed. `None` for a start.
+    pub status: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
