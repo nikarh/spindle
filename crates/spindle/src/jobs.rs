@@ -1,0 +1,304 @@
+//! What runs now: scrubs and self-tests, for the UI, and which of them may run together. A scrub reads every disk of
+//! its filesystem and a long self-test (or a slice of a long pass) its whole disk: two such jobs on one disk would
+//! each take twice as long, so a job isn't started on a disk a long job runs on, however either was started. On
+//! different disks they may run together when started from the UI; the schedule starts one long job at a time on
+//! the whole host (`crate::schedule`).
+
+use crate::api::{Job, JobDisk};
+use crate::app::App;
+
+/// Self-test kinds that count as long jobs. `unknown` is one found running that something else started: it may be
+/// long, so it is taken for one.
+fn long_test(kind: &str) -> bool {
+    matches!(kind, "long" | "selective" | "unknown")
+}
+
+fn names(disks: &[&JobDisk]) -> String {
+    let names: Vec<&str> = disks.iter().map(|d| d.name.as_str()).collect();
+    match names.as_slice() {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// A running job in words: "sda runs a long self-test, 42% done", "data is being scrubbed on sda and sdb".
+/// `on`: the disks to name (those it shares with the job that asks).
+fn describe(job: &Job, on: &[&JobDisk]) -> String {
+    let done = job
+        .percent
+        .map_or_else(String::new, |p| format!(", {p}% done"));
+    let subject = &job.subject;
+    match job.kind.as_str() {
+        "scrub" if on.is_empty() => format!("{subject} is being scrubbed{done}"),
+        "scrub" => format!("{subject} is being scrubbed on {}{done}", names(on)),
+        "long" => format!("{subject} runs a long self-test{done}"),
+        "selective" => format!("{subject} runs a slice of its long self-test{done}"),
+        "short" => format!("{subject} runs a short self-test{done}"),
+        _ => format!("{subject} runs a self-test something else started{done}"),
+    }
+}
+
+/// Why a long job on `disks` (device ids) may not start now: a long job that runs (paused scrubs don't) on one of
+/// them.
+pub fn overlap(jobs: &[Job], disks: &[i64]) -> Option<String> {
+    jobs.iter()
+        .filter(|j| j.long && j.paused_by.is_none())
+        .find_map(|j| {
+            let shared: Vec<&JobDisk> = j.disks.iter().filter(|d| disks.contains(&d.id)).collect();
+            (!shared.is_empty()).then(|| describe(j, &shared))
+        })
+}
+
+impl App {
+    /// Every self-test that runs and every scrub that runs or is paused, scrubs first.
+    pub async fn jobs(&self) -> Result<Vec<Job>, sqlx::Error> {
+        let mut jobs = self.scrub_jobs().await?;
+        jobs.extend(self.test_jobs().await?);
+        Ok(jobs)
+    }
+
+    async fn scrub_jobs(&self) -> Result<Vec<Job>, sqlx::Error> {
+        let mut jobs = Vec::new();
+        let scrubs = sqlx::query!(
+            r#"SELECT s.filesystem_id, s.origin, s.started_at, s.status, s.paused_by, s.bytes_done, s.bytes_total,
+                      f.label, f.fsid, f.members
+               FROM scrubs s JOIN filesystems f ON f.id = s.filesystem_id
+               WHERE s.status IN ('running', 'paused') ORDER BY s.started_at"#
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        for s in scrubs {
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_precision_loss,
+                reason = "a percentage"
+            )]
+            let percent = (s.bytes_total > 0).then(|| {
+                (s.bytes_done as f64 * 100.0 / s.bytes_total as f64).clamp(0.0, 100.0) as i64
+            });
+            jobs.push(Job {
+                kind: "scrub".to_owned(),
+                device_id: None,
+                filesystem_id: Some(s.filesystem_id),
+                disks: members_of(&s.members),
+                subject: if s.label.is_empty() { s.fsid } else { s.label },
+                origin: s.origin,
+                started_at: s.started_at,
+                paused_by: if s.status == "paused" {
+                    Some(s.paused_by.unwrap_or_else(|| "schedule".to_owned()))
+                } else {
+                    None
+                },
+                percent,
+                bytes_done: s.bytes_done,
+                bytes_total: s.bytes_total,
+                first_lba: None,
+                last_lba: None,
+                asleep: false,
+                read_at: None,
+                long: true,
+            });
+        }
+        // A scrub Spindle is starting has no row yet.
+        let starting: Vec<i64> = self
+            .runtime()
+            .scrubs
+            .keys()
+            .filter(|id| !jobs.iter().any(|j| j.filesystem_id == Some(**id)))
+            .copied()
+            .collect();
+        for id in starting {
+            let Some(fs) = sqlx::query!(
+                "SELECT label, fsid, members FROM filesystems WHERE id = ?",
+                id
+            )
+            .fetch_optional(&self.pool)
+            .await?
+            else {
+                continue;
+            };
+            jobs.push(Job {
+                kind: "scrub".to_owned(),
+                device_id: None,
+                filesystem_id: Some(id),
+                disks: members_of(&fs.members),
+                subject: if fs.label.is_empty() {
+                    fs.fsid
+                } else {
+                    fs.label
+                },
+                origin: String::new(),
+                started_at: crate::db::now(),
+                paused_by: None,
+                percent: None,
+                bytes_done: 0,
+                bytes_total: 0,
+                first_lba: None,
+                last_lba: None,
+                asleep: false,
+                read_at: None,
+                long: true,
+            });
+        }
+        Ok(jobs)
+    }
+
+    async fn test_jobs(&self) -> Result<Vec<Job>, sqlx::Error> {
+        let mut jobs = Vec::new();
+        let tests = sqlx::query!(
+            r#"SELECT t.device_id, t.kind, t.origin, t.started_at, t.remaining, t.first_lba, t.last_lba, d.name,
+                      (SELECT MAX(o.ts) FROM observations o WHERE o.device_id = t.device_id AND o.state = 'ok')
+                        AS "read_at: i64"
+               FROM self_tests t JOIN devices d ON d.id = t.device_id
+               WHERE t.status = 'running' ORDER BY t.started_at"#
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        for t in tests {
+            let asleep = self
+                .runtime()
+                .disks
+                .values()
+                .any(|d| d.id == Some(t.device_id) && d.state == "standby");
+            jobs.push(Job {
+                long: long_test(&t.kind),
+                kind: t.kind,
+                device_id: Some(t.device_id),
+                filesystem_id: None,
+                disks: vec![JobDisk {
+                    id: t.device_id,
+                    name: t.name.clone(),
+                }],
+                subject: t.name,
+                origin: t.origin,
+                started_at: t.started_at,
+                paused_by: None,
+                percent: t.remaining.map(|r| (100 - r).clamp(0, 100)),
+                bytes_done: 0,
+                bytes_total: 0,
+                first_lba: t.first_lba,
+                last_lba: t.last_lba,
+                asleep,
+                read_at: t.read_at,
+            });
+        }
+        Ok(jobs)
+    }
+
+    /// Why a long job on these disks (device ids) may not start now, if one runs on one of them.
+    pub async fn overlapping(&self, disks: &[i64]) -> Option<String> {
+        match self.jobs().await {
+            Ok(jobs) => overlap(&jobs, disks),
+            Err(e) => Some(format!("what runs couldn't be read: {e}")),
+        }
+    }
+
+    /// The disks (device ids) of a filesystem.
+    pub async fn filesystem_disks(&self, fs_id: i64) -> Result<Vec<i64>, sqlx::Error> {
+        let members = sqlx::query_scalar!("SELECT members FROM filesystems WHERE id = ?", fs_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(members.map_or_else(Vec::new, |m| {
+            members_of(&m).into_iter().map(|d| d.id).collect()
+        }))
+    }
+}
+
+/// The disks of a filesystem's stored members (JSON), each once (partitions of one disk are one disk).
+fn members_of(json: &str) -> Vec<JobDisk> {
+    #[derive(serde::Deserialize)]
+    struct Stored {
+        name: String,
+        device_id: Option<i64>,
+    }
+    let stored: Vec<Stored> = serde_json::from_str(json).unwrap_or_default();
+    let mut disks: Vec<JobDisk> = Vec::new();
+    for m in stored {
+        let Some(id) = m.device_id else { continue };
+        if !disks.iter().any(|d| d.id == id) {
+            disks.push(JobDisk { id, name: m.name });
+        }
+    }
+    disks
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn disk(id: i64) -> JobDisk {
+        JobDisk {
+            id,
+            name: format!("sd{}", char::from(b'a' + u8::try_from(id - 1).unwrap())),
+        }
+    }
+
+    fn job(kind: &str, disks: &[i64]) -> Job {
+        let disks: Vec<JobDisk> = disks.iter().copied().map(disk).collect();
+        let scrub = kind == "scrub";
+        Job {
+            kind: kind.to_owned(),
+            device_id: (!scrub).then(|| disks[0].id),
+            filesystem_id: scrub.then_some(7),
+            subject: if scrub {
+                "data".to_owned()
+            } else {
+                disks[0].name.clone()
+            },
+            disks,
+            origin: "manual".to_owned(),
+            started_at: 0,
+            paused_by: None,
+            percent: Some(42),
+            bytes_done: 0,
+            bytes_total: 0,
+            first_lba: None,
+            last_lba: None,
+            asleep: false,
+            read_at: None,
+            long: scrub || long_test(kind),
+        }
+    }
+
+    #[test]
+    fn long_jobs_dont_share_a_disk() {
+        // `data` is on sda and sdb; sdc is in no filesystem.
+        let scrub = [job("scrub", &[1, 2])];
+        assert_eq!(
+            overlap(&scrub, &[2]).as_deref(),
+            Some("data is being scrubbed on sdb, 42% done")
+        );
+        // Another scrub of it, or of a filesystem sharing a disk.
+        assert_eq!(
+            overlap(&scrub, &[1, 2]).as_deref(),
+            Some("data is being scrubbed on sda and sdb, 42% done")
+        );
+        // A long test on a disk outside it may run.
+        assert_eq!(overlap(&scrub, &[3]), None);
+
+        // A long test on sda holds back scrubs of `data`, not long tests of other disks.
+        let long = [job("long", &[1])];
+        assert_eq!(
+            overlap(&long, &[1, 2]).as_deref(),
+            Some("sda runs a long self-test, 42% done")
+        );
+        assert_eq!(overlap(&long, &[3]), None);
+        assert!(overlap(&[job("selective", &[1])], &[1, 2]).is_some());
+        assert!(overlap(&[job("unknown", &[1])], &[1, 2]).is_some());
+
+        // Short tests and paused scrubs hold back nothing.
+        assert_eq!(overlap(&[job("short", &[1])], &[1, 2]), None);
+        let mut paused = job("scrub", &[1, 2]);
+        paused.paused_by = Some("user".to_owned());
+        assert_eq!(overlap(&[paused], &[1]), None);
+    }
+
+    #[test]
+    fn a_filesystems_disks() {
+        let json = r#"[{"devid":1,"name":"sda","device_id":1},{"devid":2,"name":"sdb2","device_id":2},
+                       {"devid":3,"name":"sdb3","device_id":2},{"devid":4,"name":"loop0","device_id":null}]"#;
+        let ids: Vec<i64> = members_of(json).iter().map(|d| d.id).collect();
+        assert_eq!(ids, [1, 2]);
+    }
+}

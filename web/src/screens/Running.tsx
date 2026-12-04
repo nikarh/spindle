@@ -1,0 +1,224 @@
+// What runs now, with what stops it: the first thing on the overview and the schedule while anything runs.
+
+import { Button, Progress } from '@mantine/core'
+import {
+  IconPlayerPause,
+  IconPlayerPlay,
+  IconPlayerStop,
+  IconStethoscope,
+  IconZzz,
+  IconRefreshDot,
+} from '@tabler/icons-react'
+
+import type { Job } from '../api/generated/api'
+import { useAction } from '../api/hooks'
+import { ConfirmButton } from '../components/Confirm'
+import { Section } from '../components/ui'
+import { bytes, relative, when } from '../lib/format'
+import { capitalize, overlap } from '../lib/jobs'
+import { diskHref, filesystemHref } from '../lib/router'
+import { taskLabel } from '../lib/tasks'
+import classes from './Running.module.css'
+
+function origin(job: Job): string {
+  switch (job.origin) {
+    case 'schedule':
+      return 'by the schedule'
+    case 'manual':
+      return 'from here'
+    case 'external':
+      return 'by something else'
+    case '':
+      return 'starting'
+    default:
+      return job.origin
+  }
+}
+
+function ScrubActions({ job, jobs }: { job: Job; jobs: Job[] }) {
+  const id = job.filesystemId ?? 0
+  const pause = useAction('scrub.pause', 'Scrub paused')
+  const resume = useAction('scrub.resume', `Scrubbing ${job.subject} again`)
+  const cancel = useAction('scrub.cancel', 'Scrub canceled')
+  const paused = job.pausedBy !== null
+  const blocked = paused
+    ? overlap(
+        jobs,
+        job.disks.map((d) => d.id),
+      )
+    : null
+  return (
+    <>
+      {paused ? (
+        <Button
+          size="sm"
+          variant="light"
+          color="oxide"
+          leftSection={<IconPlayerPlay size={16} />}
+          loading={resume.isPending}
+          disabled={blocked !== null}
+          title={blocked === null ? undefined : capitalize(blocked)}
+          onClick={() => {
+            resume.mutate({ id })
+          }}
+        >
+          Resume
+        </Button>
+      ) : (
+        job.origin !== 'external' && (
+          <Button
+            size="sm"
+            variant="default"
+            leftSection={<IconPlayerPause size={16} />}
+            loading={pause.isPending}
+            onClick={() => {
+              pause.mutate({ id })
+            }}
+          >
+            Pause
+          </Button>
+        )
+      )}
+      <ConfirmButton
+        size="sm"
+        variant="default"
+        leftSection={<IconPlayerStop size={16} />}
+        loading={cancel.isPending}
+        label="Cancel"
+        title={`Cancel the scrub of ${job.subject}?`}
+        confirm="Cancel the scrub"
+        onConfirm={() => {
+          cancel.mutate({ id })
+        }}
+      >
+        <p>
+          It stops for good
+          {job.percent === null ? '' : ` at ${String(job.percent)}%`}: the next scrub reads
+          everything again from the start, and this one doesn&rsquo;t count as a scrub.
+        </p>
+        {job.origin !== 'external' && !paused && <p>Pause keeps its place instead.</p>}
+      </ConfirmButton>
+      {blocked !== null && <div className={classes.blocked}>Waits: {blocked}</div>}
+    </>
+  )
+}
+
+function abortText(job: Job): string {
+  switch (job.kind) {
+    case 'long':
+      return `A long self-test can’t go on where it stopped: the next one reads the disk from the start${job.percent === null || job.percent === 0 ? '' : `, and the ${String(job.percent)}% read so far is lost`}.`
+    case 'selective':
+      return 'The long pass keeps what earlier slices read; this slice is read again from its start next time.'
+    default:
+      return 'It is recorded as aborted.'
+  }
+}
+
+function TestActions({ job }: { job: Job }) {
+  const abort = useAction('device.testAbort', 'Self-test stopped')
+  return (
+    <ConfirmButton
+      size="sm"
+      variant="default"
+      leftSection={<IconPlayerStop size={16} />}
+      loading={abort.isPending}
+      label="Stop"
+      title={`Stop the ${taskLabel(job.kind).toLowerCase()} on ${job.subject}?`}
+      confirm="Stop the test"
+      onConfirm={() => {
+        abort.mutate({ id: job.deviceId ?? 0 })
+      }}
+    >
+      <p>{abortText(job)}</p>
+    </ConfirmButton>
+  )
+}
+
+function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
+  const scrub = job.kind === 'scrub'
+  const paused = job.pausedBy !== null
+  const link = scrub ? filesystemHref(job.filesystemId ?? 0) : diskHref(job.deviceId ?? 0)
+  const Icon = scrub ? IconRefreshDot : IconStethoscope
+  let state: string
+  if (paused)
+    state = job.pausedBy === 'user' ? 'Paused from here' : 'Paused: goes on in its next hours'
+  else if (job.asleep) state = 'Disk asleep'
+  else state = 'Running'
+  const fraction = job.percent === null ? null : job.percent / 100
+  const elapsed = now / 1000 - job.startedAt
+  const eta =
+    scrub && !paused && fraction !== null && fraction > 0.01
+      ? job.startedAt + elapsed / fraction
+      : null
+  return (
+    <li className={classes.job} data-paused={paused || undefined}>
+      <div className={classes.title}>
+        <Icon size={18} className={classes.icon} aria-hidden />
+        <span>
+          {scrub ? 'Scrub' : taskLabel(job.kind)} ·{' '}
+          <a className="plain mono" href={link}>
+            {job.subject}
+          </a>
+        </span>
+      </div>
+      <div className={classes.actions}>
+        {scrub ? <ScrubActions job={job} jobs={jobs} /> : <TestActions job={job} />}
+      </div>
+      <div className={classes.body}>
+        <Progress
+          value={job.percent ?? 0}
+          color={paused || job.asleep ? 'gray' : 'oxide'}
+          size="sm"
+          animated={!paused && !job.asleep}
+          aria-label="Done"
+        />
+        <div className={classes.facts}>
+          <span className={classes.state}>
+            {state}
+            {job.percent === null ? '' : `, ${String(job.percent)}% done`}
+          </span>
+          {scrub && job.bytesTotal > 0 && (
+            <span>
+              {bytes(job.bytesDone)} of {bytes(job.bytesTotal)}
+            </span>
+          )}
+          {eta !== null && eta > now / 1000 + 60 && <span>done {relative(eta, now)}</span>}
+          {job.firstLba !== null && job.lastLba !== null && (
+            <span>
+              sectors {job.firstLba.toLocaleString()}–{job.lastLba.toLocaleString()}
+            </span>
+          )}
+          <span>
+            started {when(job.startedAt, now)} {origin(job)}
+          </span>
+        </div>
+        {job.asleep && (
+          <div className={classes.note}>
+            <IconZzz size={14} aria-hidden /> The disk sleeps and isn&rsquo;t woken to be read
+            {job.readAt === null ? '' : `; last read ${when(job.readAt, now)}`}. The result shows
+            when it wakes.
+          </div>
+        )}
+      </div>
+    </li>
+  )
+}
+
+/** Every running job (and paused scrub), or nothing at all when none runs. */
+export function RunningNow({ jobs, now }: { jobs: Job[]; now: number }) {
+  if (jobs.length === 0) return null
+  return (
+    <Section title="Running now">
+      <ul className={classes.jobs}>
+        {jobs.map((j) => (
+          <JobRow
+            key={`${j.kind}-${String(j.deviceId)}-${String(j.filesystemId)}`}
+            job={j}
+            jobs={jobs}
+            now={now}
+          />
+        ))}
+      </ul>
+    </Section>
+  )
+}

@@ -1,0 +1,134 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.filesystem_id, s.origin, s.started_at, s.status, s.paused_by, s.bytes_done, s.bytes_total,\n                      f.label, f.fsid, f.members\n               FROM scrubs s JOIN filesystems f ON f.id = s.filesystem_id\n               WHERE s.status IN ('running', 'paused') ORDER BY s.started_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "filesystem_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "filesystem_id"
+          }
+        }
+      },
+      {
+        "name": "origin",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "origin"
+          }
+        }
+      },
+      {
+        "name": "started_at",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "paused_by",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "paused_by"
+          }
+        }
+      },
+      {
+        "name": "bytes_done",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "bytes_done"
+          }
+        }
+      },
+      {
+        "name": "bytes_total",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "bytes_total"
+          }
+        }
+      },
+      {
+        "name": "label",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "filesystems",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "name": "fsid",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "filesystems",
+            "name": "fsid"
+          }
+        }
+      },
+      {
+        "name": "members",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "filesystems",
+            "name": "members"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c7fbbfcc4e8340334a52b8b8d092128336997f96d3fed82b40aef2982ffc7c3f"
+}

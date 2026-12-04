@@ -16,6 +16,7 @@ import { diskHref, filesystemHref } from '../lib/router'
 import { useNow } from '../lib/useNow'
 import { plannedWhen, taskLabel } from '../lib/tasks'
 import { cx } from '../lib/cx'
+import { RunningNow } from './Running'
 import classes from './screens.module.css'
 
 const OUTCOMES = {
@@ -81,7 +82,7 @@ export function Schedule() {
   const now = useNow(30_000)
   if (overview.error) return <Failed error={overview.error} />
   if (overview.data === undefined) return <Loading />
-  const { schedule, settings, devices } = overview.data
+  const { schedule, settings, devices, jobs } = overview.data
   const names = new Map(devices.map((d) => [d.id, d.name]))
   const every = (s: number | null) => (s === null ? 'never' : `every ${span(s)}`)
   const planned = schedule.toSorted(
@@ -93,6 +94,7 @@ export function Schedule() {
   const failed = failures(planned, names)
   return (
     <>
+      <RunningNow jobs={jobs} now={now} />
       <Section title="How it runs">
         <div className={cx('panel', classes.block, classes.prose)}>
           <p>
@@ -112,8 +114,9 @@ export function Schedule() {
             later.
           </p>
           <p>
-            Long work runs one job at a time: a scrub or a long self-test, never both. What you
-            start here runs at once, whatever the hours.
+            The schedule runs one long job at a time: a scrub or a long self-test, never both. What
+            you start here runs at once, whatever the hours, unless a scrub or long self-test
+            already reads one of the same disks.
           </p>
           <p>
             A rise of an error counter stays a warning for {span(settings.recent)}, then becomes a

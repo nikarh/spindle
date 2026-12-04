@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT label, fsid, members FROM filesystems WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "label",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "filesystems",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "name": "fsid",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "filesystems",
+            "name": "fsid"
+          }
+        }
+      },
+      {
+        "name": "members",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "filesystems",
+            "name": "members"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "7593da64e2463fe1930ac463017df0e0a9a32f638441787db4a66ff6222d6fd6"
+}

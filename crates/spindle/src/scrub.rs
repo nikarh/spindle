@@ -66,16 +66,20 @@ impl App {
         Ok((fs.fsid.clone(), fs.used))
     }
 
-    /// Why no scrub may start now, if none may: one at a time, on the whole host.
-    async fn scrub_busy(&self) -> Option<String> {
-        if !self.runtime().scrubs.is_empty() {
-            return Some("another scrub runs (one at a time)".to_owned());
+    /// Whether a scrub of the filesystem may start (or go on) now: not while it is being scrubbed, nor while a long
+    /// job runs on one of its disks (a scrub of another filesystem on it, a long self-test).
+    async fn may_scrub(&self, fs_id: i64) -> Result<(), String> {
+        if self.runtime().scrubs.contains_key(&fs_id) {
+            return Err("this filesystem is being scrubbed".to_owned());
         }
-        let external = sqlx::query_scalar!("SELECT COUNT(*) FROM scrubs WHERE status = 'running'")
-            .fetch_one(&self.pool)
+        let disks = self
+            .filesystem_disks(fs_id)
             .await
-            .unwrap_or_default();
-        (external > 0).then(|| "a scrub started by something else runs".to_owned())
+            .map_err(|e| e.to_string())?;
+        match self.overlapping(&disks).await {
+            Some(busy) => Err(busy),
+            None => Ok(()),
+        }
     }
 
     /// The paused scrub of a filesystem: its id and who paused it.
@@ -98,9 +102,7 @@ impl App {
             return self.resume_scrub(fs_id).await;
         }
         let (fsid, used) = self.mounted(fs_id)?;
-        if let Some(busy) = self.scrub_busy().await {
-            return Err(busy);
-        }
+        self.may_scrub(fs_id).await?;
         let ts = now();
         // Registered before the agent starts it, so the readings don't take it for one something else runs.
         self.claim(fs_id, origin);
@@ -165,9 +167,7 @@ impl App {
             .await
             .ok_or("no scrub of this filesystem is paused")?;
         let (fsid, _) = self.mounted(fs_id)?;
-        if let Some(busy) = self.scrub_busy().await {
-            return Err(busy);
-        }
+        self.may_scrub(fs_id).await?;
         self.claim(fs_id, &origin);
         if let Err(e) = self.agent.start_scrub(&fsid, true).await {
             self.runtime().scrubs.remove(&fs_id);

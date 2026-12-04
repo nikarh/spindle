@@ -670,6 +670,7 @@ pub async fn overview(app: &Arc<App>) -> Result<Overview, RpcError> {
         schedule: app.plan().await.map_err(internal)?,
         settings: settings(app),
         agent: app.agent.status(),
+        jobs: app.jobs().await.map_err(internal)?,
     })
 }
 

@@ -1,0 +1,43 @@
+// What runs now, and which jobs may run together: as the server decides (crates/spindle/src/jobs.rs), to disable
+// buttons with the reason before a click rather than after it.
+
+import type { Job, JobDisk } from '../api/generated/api'
+
+function names(disks: JobDisk[]): string {
+  const n = disks.map((d) => d.name)
+  if (n.length <= 1) return n.join('')
+  return `${n.slice(0, -1).join(', ')} and ${n.at(-1) ?? ''}`
+}
+
+/** A running job in words: "sda runs a long self-test, 42% done". */
+export function describe(job: Job, on: JobDisk[] = []): string {
+  const done = job.percent === null ? '' : `, ${String(job.percent)}% done`
+  switch (job.kind) {
+    case 'scrub':
+      return on.length === 0
+        ? `${job.subject} is being scrubbed${done}`
+        : `${job.subject} is being scrubbed on ${names(on)}${done}`
+    case 'long':
+      return `${job.subject} runs a long self-test${done}`
+    case 'selective':
+      return `${job.subject} runs a slice of its long self-test${done}`
+    case 'short':
+      return `${job.subject} runs a short self-test${done}`
+    default:
+      return `${job.subject} runs a self-test something else started${done}`
+  }
+}
+
+/** Why a long job (a scrub, a long self-test) on these disks can't start now: one runs on one of them. */
+export function overlap(jobs: Job[] | undefined, diskIds: number[]): string | null {
+  for (const j of jobs ?? []) {
+    if (!j.long || j.pausedBy !== null) continue
+    const shared = j.disks.filter((d) => diskIds.includes(d.id))
+    if (shared.length > 0) return describe(j, shared)
+  }
+  return null
+}
+
+export function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1)
+}

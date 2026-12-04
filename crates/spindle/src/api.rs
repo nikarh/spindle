@@ -204,6 +204,51 @@ pub struct Overview {
     pub schedule: Vec<Planned>,
     pub settings: Settings,
     pub agent: AgentStatus,
+    /// What runs now: scrubs (running or paused) first, then self-tests.
+    pub jobs: Vec<Job>,
+}
+
+/// A scrub that runs or is paused, or a self-test that runs.
+#[derive(Debug, Serialize, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct Job {
+    /// `scrub`, or the self-test's kind: `short`, `long`, `selective` (a slice of a long pass) or `unknown` (found
+    /// running, started by something else).
+    pub kind: String,
+    pub device_id: Option<i64>,
+    pub filesystem_id: Option<i64>,
+    /// The disks it reads: a self-test's disk, a scrub's filesystem's.
+    pub disks: Vec<JobDisk>,
+    /// The disk's kernel name, or the filesystem's label.
+    pub subject: String,
+    /// `schedule`, `manual`, `external` (a scrub something else started) or `drive` (a test the disk's log shows).
+    pub origin: String,
+    pub started_at: i64,
+    /// A paused scrub: who paused it, `schedule` (its hours ended) or `user`.
+    pub paused_by: Option<String>,
+    /// Percent done, as far as known.
+    pub percent: Option<i64>,
+    /// A scrub's bytes read and to read.
+    pub bytes_done: i64,
+    pub bytes_total: i64,
+    /// The sectors a slice of a long pass reads.
+    pub first_lba: Option<i64>,
+    pub last_lba: Option<i64>,
+    /// A self-test whose disk sleeps: it isn't woken to be read, so its progress is as of `read_at`.
+    pub asleep: bool,
+    /// When the disk was last read awake.
+    pub read_at: Option<i64>,
+    /// A long job (a scrub, a long self-test or slice): no other one starts on its disks while it runs.
+    pub long: bool,
+}
+
+#[derive(Debug, Serialize, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct JobDisk {
+    pub id: i64,
+    pub name: String,
 }
 
 /// The schedule's defaults (disks and filesystems may have their own: see [`Planned`]).

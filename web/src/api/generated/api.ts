@@ -344,6 +344,58 @@ since: number | null, };
 export type Ideal = "low" | "high" | "";
 
 /**
+ * A scrub that runs or is paused, or a self-test that runs.
+ */
+export type Job = { 
+/**
+ * `scrub`, or the self-test's kind: `short`, `long`, `selective` (a slice of a long pass) or `unknown` (found
+ * running, started by something else).
+ */
+kind: string, deviceId: number | null, filesystemId: number | null, 
+/**
+ * The disks it reads: a self-test's disk, a scrub's filesystem's.
+ */
+disks: Array<JobDisk>, 
+/**
+ * The disk's kernel name, or the filesystem's label.
+ */
+subject: string, 
+/**
+ * `schedule`, `manual`, `external` (a scrub something else started) or `drive` (a test the disk's log shows).
+ */
+origin: string, startedAt: number, 
+/**
+ * A paused scrub: who paused it, `schedule` (its hours ended) or `user`.
+ */
+pausedBy: string | null, 
+/**
+ * Percent done, as far as known.
+ */
+percent: number | null, 
+/**
+ * A scrub's bytes read and to read.
+ */
+bytesDone: number, bytesTotal: number, 
+/**
+ * The sectors a slice of a long pass reads.
+ */
+firstLba: number | null, lastLba: number | null, 
+/**
+ * A self-test whose disk sleeps: it isn't woken to be read, so its progress is as of `read_at`.
+ */
+asleep: boolean, 
+/**
+ * When the disk was last read awake.
+ */
+readAt: number | null, 
+/**
+ * A long job (a scrub, a long self-test or slice): no other one starts on its disks while it runs.
+ */
+long: boolean, };
+
+export type JobDisk = { id: number, name: string, };
+
+/**
  * What a change of a value points at, and so how much a rise of it counts.
  */
 export type Kind = "media" | "link" | "mechanical" | "wear" | "temperature" | "info";
@@ -384,7 +436,11 @@ export type Outcome = "running" | "paused" | "passed" | "failed" | "stopped";
 /**
  * The start page: every disk and filesystem, and what is planned.
  */
-export type Overview = { host: string, version: string, now: number, devices: Array<DeviceSummary>, filesystems: Array<FilesystemSummary>, schedule: Array<Planned>, settings: Settings, agent: AgentStatus, };
+export type Overview = { host: string, version: string, now: number, devices: Array<DeviceSummary>, filesystems: Array<FilesystemSummary>, schedule: Array<Planned>, settings: Settings, agent: AgentStatus, 
+/**
+ * What runs now: scrubs (running or paused) first, then self-tests.
+ */
+jobs: Array<Job>, };
 
 /**
  * A scheduled task: when it last ran, when it is due, and what holds it back.

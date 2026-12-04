@@ -3,7 +3,8 @@ import { IconCheck, IconPlayerPlay, IconPlayerStop } from '@tabler/icons-react'
 import { useRef, useState, type ReactNode } from 'react'
 
 import type { Attribute, DeviceDetail, SelfTest } from '../api/generated/api'
-import { useAction, useDevice, useHistory } from '../api/hooks'
+import { useAction, useDevice, useHistory, useOverview } from '../api/hooks'
+import { ConfirmButton } from '../components/Confirm'
 import { Findings, LevelBadge } from '../components/Status'
 import { StepChart } from '../components/StepChart'
 import { Empty, Facts, Failed, Loading, Section, Table } from '../components/ui'
@@ -12,6 +13,7 @@ import { bytes, count, date, dateTime, hours, percent, relative } from '../lib/f
 import { filesystemHref } from '../lib/router'
 import { useNow } from '../lib/useNow'
 import { taskLabel } from '../lib/tasks'
+import { capitalize, overlap } from '../lib/jobs'
 import { BackblazeInfo, BackblazePanel } from './Backblaze'
 import { EventList } from './Events'
 import { cx } from '../lib/cx'
@@ -272,80 +274,99 @@ function Acknowledge({ detail, onClose }: { detail: DeviceDetail; onClose: () =>
 function Actions({ detail }: { detail: DeviceDetail }) {
   const [acknowledging, setAcknowledging] = useState(false)
   const test = useAction('device.test', 'Self-test started')
-  const abort = useAction('device.testAbort', 'Self-test aborted')
+  const abort = useAction('device.testAbort', 'Self-test stopped')
   const forget = useAction('device.forget', 'Forgotten')
+  const overview = useOverview()
   const d = detail.device
   const present = d.state !== 'missing'
+  // A long test doesn't start on a disk a scrub reads.
+  const blocked = d.test === null ? overlap(overview.data?.jobs, [d.id]) : null
+  const running = overview.data?.jobs.find((j) => j.deviceId === d.id && j.kind !== 'scrub')
   return (
-    <div className={classes.actions}>
-      <Button
-        size="xs"
-        variant={d.level === 'ok' ? 'default' : 'light'}
-        color="oxide"
-        leftSection={<IconCheck size={14} />}
-        onClick={() => {
-          setAcknowledging(true)
-        }}
-      >
-        Acknowledge
-      </Button>
-      {d.test === null ? (
-        (['short', 'long'] as const).map((kind) => (
-          <Button
-            key={kind}
+    <>
+      <div className={classes.actions}>
+        <Button
+          size="xs"
+          variant={d.level === 'ok' ? 'default' : 'light'}
+          color="oxide"
+          leftSection={<IconCheck size={14} />}
+          onClick={() => {
+            setAcknowledging(true)
+          }}
+        >
+          Acknowledge
+        </Button>
+        {d.test === null ? (
+          (['short', 'long'] as const).map((kind) => (
+            <Button
+              key={kind}
+              size="xs"
+              variant="default"
+              leftSection={<IconPlayerPlay size={14} />}
+              disabled={!present || (kind === 'long' && blocked !== null)}
+              title={kind === 'long' && blocked !== null ? capitalize(blocked) : undefined}
+              loading={test.isPending && test.variables.kind === kind}
+              onClick={() => {
+                test.mutate({ id: d.id, kind })
+              }}
+            >
+              {kind === 'short' ? 'Short test' : 'Long test'}
+              {kind === 'short' &&
+                detail.shortMinutes !== null &&
+                ` (${String(detail.shortMinutes)} min)`}
+              {kind === 'long' &&
+                detail.longMinutes !== null &&
+                ` (${hours(Math.round(detail.longMinutes / 60))})`}
+            </Button>
+          ))
+        ) : (
+          <ConfirmButton
             size="xs"
             variant="default"
-            leftSection={<IconPlayerPlay size={14} />}
-            disabled={!present}
-            loading={test.isPending && test.variables.kind === kind}
-            onClick={() => {
-              test.mutate({ id: d.id, kind })
+            leftSection={<IconPlayerStop size={14} />}
+            loading={abort.isPending}
+            label="Stop test"
+            title={`Stop the ${taskLabel(d.test.kind).toLowerCase()} on ${d.name}?`}
+            confirm="Stop the test"
+            onConfirm={() => {
+              abort.mutate({ id: d.id })
             }}
           >
-            {kind === 'short' ? 'Short test' : 'Long test'}
-            {kind === 'short' &&
-              detail.shortMinutes !== null &&
-              ` (${String(detail.shortMinutes)} min)`}
-            {kind === 'long' &&
-              detail.longMinutes !== null &&
-              ` (${hours(Math.round(detail.longMinutes / 60))})`}
+            <p>
+              {d.test.kind === 'long'
+                ? `A long self-test can’t go on where it stopped: the next one reads the disk from the start${running?.percent == null || running.percent === 0 ? '' : `, and the ${String(running.percent)}% read so far is lost`}.`
+                : d.test.kind === 'selective'
+                  ? 'The long pass keeps what earlier slices read; this slice is read again from its start next time.'
+                  : 'It is recorded as aborted.'}
+            </p>
+          </ConfirmButton>
+        )}
+        {!present && (
+          <Button
+            size="xs"
+            variant="default"
+            color="red"
+            loading={forget.isPending}
+            onClick={() => {
+              forget.mutate({ id: d.id })
+            }}
+          >
+            Forget
           </Button>
-        ))
-      ) : (
-        <Button
-          size="xs"
-          variant="default"
-          leftSection={<IconPlayerStop size={14} />}
-          loading={abort.isPending}
-          onClick={() => {
-            abort.mutate({ id: d.id })
-          }}
-        >
-          Abort test
-        </Button>
+        )}
+        {acknowledging && (
+          <Acknowledge
+            detail={detail}
+            onClose={() => {
+              setAcknowledging(false)
+            }}
+          />
+        )}
+      </div>
+      {blocked !== null && (
+        <div className={classes.blockedLine}>Long test can&rsquo;t start now: {blocked}</div>
       )}
-      {!present && (
-        <Button
-          size="xs"
-          variant="default"
-          color="red"
-          loading={forget.isPending}
-          onClick={() => {
-            forget.mutate({ id: d.id })
-          }}
-        >
-          Forget
-        </Button>
-      )}
-      {acknowledging && (
-        <Acknowledge
-          detail={detail}
-          onClose={() => {
-            setAcknowledging(false)
-          }}
-        />
-      )}
-    </div>
+    </>
   )
 }
 
@@ -358,6 +379,10 @@ export function Disk({ id }: { id: number }) {
   if (device.data === undefined) return <Loading />
   const detail = device.data
   const d = detail.device
+  const pick = (key: string) => {
+    setPicked(key)
+    chartRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
   const facts: [string, ReactNode][] = [
     ['Capacity', d.capacity > 0 ? bytes(d.capacity) : '—'],
     [
@@ -432,10 +457,7 @@ export function Disk({ id }: { id: number }) {
           detail={detail}
           now={now}
           selected={picked ?? defaultKey(detail)}
-          onPick={(key) => {
-            setPicked(key)
-            chartRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-          }}
+          onPick={pick}
         />
       </Section>
       <Section title="Disk">

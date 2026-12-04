@@ -29,6 +29,8 @@ A workspace of four crates:
   - `src/app.rs` - polling the disks, running self-tests and following long passes (slices).
   - `src/schedule.rs` - the schedule: what is due, what waits, keeping work within its hours.
   - `src/scrub.rs` - scrubs: starting, pausing, resuming, following them and noticing outside ones.
+  - `src/jobs.rs` - what runs now, and which long jobs (scrubs, long self-tests) may run together: never two on
+    one disk.
   - `src/api.rs` (every RPC type), `src/rpc.rs` (the WebSocket), `src/ui.rs` (answers), `src/web.rs` (the embedded
     UI), `src/gate.rs` (only the trusted proxy), `src/run.rs` (the HTTP server).
   - `src/drive_stats.rs` - Backblaze's figures for a disk: matching it to a model (ATA only; same key, kind and

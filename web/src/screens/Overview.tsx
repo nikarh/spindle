@@ -9,12 +9,15 @@ import { diskHref, filesystemHref, href } from '../lib/router'
 import { useNow } from '../lib/useNow'
 import { plannedWhen, scrubLine, taskLabel } from '../lib/tasks'
 import { ScrubButton } from './common'
+import { RunningNow } from './Running'
 import { cx } from '../lib/cx'
 import classes from './screens.module.css'
 
 function testLine(d: DeviceSummary): string | null {
   const t = d.test
   if (t === null) return null
+  // Asleep, the disk isn't read: what it said last isn't how far the test is.
+  if (d.state === 'standby') return `${taskLabel(t.kind)} running; result when the disk wakes`
   const left = t.remaining === null ? '' : `, ${percent(t.remaining / 100)} left`
   return `${taskLabel(t.kind)} running${left}`
 }
@@ -119,10 +122,11 @@ export function Overview() {
   const now = useNow(30_000)
   if (overview.error) return <Failed error={overview.error} />
   if (overview.data === undefined) return <Loading />
-  const { devices, filesystems, schedule } = overview.data
+  const { devices, filesystems, schedule, jobs } = overview.data
   const names = new Map(devices.map((d) => [d.id, d.name]))
   return (
     <>
+      <RunningNow jobs={jobs} now={now} />
       <Section title="Disks">
         {devices.length === 0 ? (
           <Empty>No disks found.</Empty>

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT members FROM filesystems WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "members",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "filesystems",
+            "name": "members"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b9235ef1ebe3ea45a8802edd41951766fc83d43ea8c641509d20c06fa17d70f7"
+}

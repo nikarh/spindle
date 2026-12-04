@@ -656,6 +656,12 @@ impl App {
             }
             (name.clone(), disk.power_on_hours)
         };
+        // Not on a disk a scrub reads (a short test is short enough).
+        if kind != TestKind::Short
+            && let Some(busy) = self.overlapping(&[device_id]).await
+        {
+            return Err(busy);
+        }
         let wire = match kind {
             TestKind::Short => crate::agent::TestKind::Short,
             TestKind::Long => crate::agent::TestKind::Long,

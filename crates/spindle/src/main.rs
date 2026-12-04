@@ -15,6 +15,7 @@ mod drive_stats;
 mod gate;
 mod health;
 mod import;
+mod jobs;
 mod metadata;
 mod rpc;
 mod run;
