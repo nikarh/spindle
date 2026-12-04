@@ -1,5 +1,12 @@
 import { Button, Modal, SegmentedControl, Select, Textarea } from '@mantine/core'
-import { IconCheck, IconPlayerPlay, IconPlayerStop } from '@tabler/icons-react'
+import {
+  IconCheck,
+  IconCircleCheck,
+  IconHelpCircle,
+  IconPlayerPlay,
+  IconPlayerStop,
+  IconX,
+} from '@tabler/icons-react'
 import { useRef, useState, type ReactNode } from 'react'
 
 import type { Attribute, DeviceDetail, SelfTest } from '../api/generated/api'
@@ -7,7 +14,19 @@ import { useAction, useDevice, useHistory, useOverview } from '../api/hooks'
 import { ConfirmButton } from '../components/Confirm'
 import { Findings, LevelBadge } from '../components/Status'
 import { StepChart } from '../components/StepChart'
-import { ByWidth, Empty, Facts, Failed, Loading, Section, Table } from '../components/ui'
+import {
+  ByWidth,
+  Empty,
+  Facts,
+  Failed,
+  Loading,
+  Row,
+  RowLine,
+  Rows,
+  Section,
+  Table,
+  type Tone,
+} from '../components/ui'
 import { attributeNote } from '../lib/backblaze'
 import { bytes, count, date, dateTime, hours, percent, relative } from '../lib/format'
 import { filesystemHref } from '../lib/router'
@@ -192,10 +211,60 @@ function testStatus(t: SelfTest): string {
   return t.status
 }
 
+const TEST_STATUSES: Record<string, { icon: typeof IconX; tone: Tone }> = {
+  running: { icon: IconPlayerPlay, tone: 'accent' },
+  passed: { icon: IconCircleCheck, tone: 'ok' },
+  failed: { icon: IconX, tone: 'failing' },
+  aborted: { icon: IconPlayerStop, tone: 'muted' },
+  interrupted: { icon: IconPlayerStop, tone: 'warning' },
+}
+
+function testMessage(t: SelfTest): string {
+  const sectors =
+    t.firstLba !== null && t.lastLba !== null
+      ? `Sectors ${t.firstLba.toLocaleString()}–${t.lastLba.toLocaleString()}${t.message === '' ? '' : ': '}`
+      : ''
+  const lba = t.failingLba === null ? '' : ` (LBA ${String(t.failingLba)})`
+  return `${sectors}${t.message}${lba}`
+}
+
+/** A self-test on a phone: which and how it went on the top line, when and who started it under them, then what
+ * the disk said. */
+function TestRow({ t }: { t: SelfTest }) {
+  const { icon: Icon, tone } = TEST_STATUSES[t.status] ?? { icon: IconHelpCircle, tone: 'muted' }
+  // A passed test's message says what its status does; a slice's sectors are still worth saying.
+  const message = t.status === 'passed' && t.firstLba === null ? '' : testMessage(t)
+  return (
+    <Row
+      icon={<Icon size={16} stroke={2} aria-hidden />}
+      tone={tone}
+      marked={t.status === 'failed'}
+      title={taskLabel(t.kind)}
+      value={testStatus(t)}
+    >
+      <RowLine>
+        {t.approximate ? `≈ ${date(t.startedAt)}` : dateTime(t.startedAt)} · by{' '}
+        {t.origin === 'drive' ? 'disk’s log' : t.origin}
+      </RowLine>
+      {message !== '' && (
+        <RowLine tone={t.status === 'failed' ? 'failing' : undefined}>{message}</RowLine>
+      )}
+    </Row>
+  )
+}
+
 function Tests({ tests }: { tests: SelfTest[] }) {
   if (tests.length === 0) return <Empty>No self-tests yet.</Empty>
   return (
-    <Table>
+    <Table
+      phone={
+        <Rows>
+          {tests.map((t) => (
+            <TestRow key={t.id} t={t} />
+          ))}
+        </Rows>
+      }
+    >
       <thead>
         <tr>
           <th>Test</th>
@@ -212,13 +281,7 @@ function Tests({ tests }: { tests: SelfTest[] }) {
             <td>{t.approximate ? `≈ ${date(t.startedAt)}` : dateTime(t.startedAt)}</td>
             <td>{testStatus(t)}</td>
             <td>{t.origin === 'drive' ? 'disk’s log' : t.origin}</td>
-            <td data-wrap>
-              {t.firstLba !== null &&
-                t.lastLba !== null &&
-                `Sectors ${t.firstLba.toLocaleString()}–${t.lastLba.toLocaleString()}${t.message === '' ? '' : ': '}`}
-              {t.message}
-              {t.failingLba !== null && ` (LBA ${String(t.failingLba)})`}
-            </td>
+            <td data-wrap>{testMessage(t)}</td>
           </tr>
         ))}
       </tbody>
