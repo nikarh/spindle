@@ -99,7 +99,7 @@ impl App {
     /// Starts a scrub of a filesystem now; a paused one is resumed instead.
     pub async fn start_scrub(self: &Arc<Self>, fs_id: i64, origin: &str) -> Result<(), String> {
         if self.paused_scrub(fs_id).await.is_some() {
-            return self.resume_scrub(fs_id).await;
+            return self.resume_scrub(fs_id, origin != "schedule").await;
         }
         let (fsid, used) = self.mounted(fs_id)?;
         self.may_scrub(fs_id).await?;
@@ -160,12 +160,13 @@ impl App {
         Ok(())
     }
 
-    /// Resumes the paused scrub of a filesystem.
-    pub async fn resume_scrub(self: &Arc<Self>, fs_id: i64) -> Result<(), String> {
+    /// Resumes the paused scrub of a filesystem: by hand (from the UI), or by the schedule or Spindle itself.
+    pub async fn resume_scrub(self: &Arc<Self>, fs_id: i64, by_hand: bool) -> Result<(), String> {
         let (scrub_id, _, origin) = self
             .paused_scrub(fs_id)
             .await
             .ok_or("no scrub of this filesystem is paused")?;
+        let origin = resumed_origin(&origin, by_hand).to_owned();
         let (fsid, _) = self.mounted(fs_id)?;
         self.may_scrub(fs_id).await?;
         self.claim(fs_id, &origin);
@@ -188,7 +189,8 @@ impl App {
             return Err(e.into());
         }
         let _ = sqlx::query!(
-            "UPDATE scrubs SET status = 'running', paused_by = NULL WHERE id = ?",
+            "UPDATE scrubs SET status = 'running', paused_by = NULL, origin = ? WHERE id = ?",
+            origin,
             scrub_id
         )
         .execute(&self.pool)
@@ -299,7 +301,7 @@ impl App {
             let resume = app.watch(fs_id, scrub_id, &fsid, &origin, since).await;
             app.runtime().scrubs.remove(&fs_id);
             app.notify();
-            if resume && let Err(e) = app.resume_scrub(fs_id).await {
+            if resume && let Err(e) = app.resume_scrub(fs_id, false).await {
                 tracing::warn!(%fsid, error = %e, "Resuming the scrub failed");
             }
         });
@@ -495,6 +497,13 @@ pub enum Which {
 }
 
 /// The id and start of a filesystem's latest scrub of a kind.
+/// Who a resumed scrub belongs to. One resumed by hand is a manual scrub from then on, whoever started it: the
+/// schedule no longer pauses it when its hours end (nor waits for them when the agent restarts), and it runs until
+/// it finishes or is paused or canceled from the UI.
+fn resumed_origin(origin: &str, by_hand: bool) -> &str {
+    if by_hand { "manual" } else { origin }
+}
+
 pub async fn latest_scrub(
     pool: &SqlitePool,
     filesystem_id: i64,
@@ -796,6 +805,17 @@ mod tests {
         let (o, _) = outcome(None, Some(&failed()), None, "manual");
         assert_eq!(o.status, "failed");
         assert_eq!(o.note.as_deref(), Some("ERROR: scrub is already running"));
+    }
+
+    #[test]
+    fn a_scrub_resumed_by_hand_is_manual() {
+        // Paused when its hours ended (or from the UI), then resumed from the UI outside them: the schedule must
+        // not pause it again.
+        assert_eq!(resumed_origin("schedule", true), "manual");
+        assert_eq!(resumed_origin("manual", true), "manual");
+        // Resumed by the schedule when its hours begin, or after the agent restarted: it stays what it was.
+        assert_eq!(resumed_origin("schedule", false), "schedule");
+        assert_eq!(resumed_origin("manual", false), "manual");
     }
 
     #[test]

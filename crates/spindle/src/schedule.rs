@@ -268,7 +268,7 @@ impl App {
                 last,
             } => self.start_slice(device, pass, sectors, first, last).await,
             Action::Scrub(fs) => self.start_scrub(fs, "schedule").await,
-            Action::Resume(fs) => self.resume_scrub(fs).await,
+            Action::Resume(fs) => self.resume_scrub(fs, false).await,
         };
         if let Err(e) = result {
             tracing::warn!(task, subject = item.planned.subject, error = %e, "A scheduled task didn't start");

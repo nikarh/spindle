@@ -113,7 +113,7 @@ pub async fn call(app: &Arc<App>, call: Call) -> Result<Value, RpcError> {
             Ok(Value::Null)
         }
         Call::ScrubResume(p) => {
-            app.resume_scrub(p.id)
+            app.resume_scrub(p.id, true)
                 .await
                 .map_err(|e| error(ErrorCode::Conflict, e))?;
             Ok(Value::Null)
