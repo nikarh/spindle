@@ -14,7 +14,7 @@ RUN npm run build
 # Backblaze's drive statistics, which the server compiles in: the release drive-stats.lock names, downloaded and
 # verified (both signatures, the checksums and the lock) by the same script as `mise run drive-stats`. The same for
 # every architecture. CI uses this stage too (`--target drive-stats --output`): it needs OpenSSL 3.5 for ML-DSA.
-FROM --platform=$BUILDPLATFORM alpine:3.23 AS drive-stats-fetch
+FROM --platform=$BUILDPLATFORM alpine:3.24 AS drive-stats-fetch
 RUN apk add --no-cache bash coreutils curl gnupg openssl
 WORKDIR /src
 COPY scripts/drive-stats.sh scripts/
