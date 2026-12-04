@@ -167,14 +167,15 @@ impl Paths {
         names
     }
 
-    /// Where a filesystem is mounted: its top-level subvolume when that is, else its shortest mount point.
-    fn mountpoint(dir: &Path, mounts: &[(PathBuf, String, bool)]) -> Option<PathBuf> {
+    /// Where a filesystem is mounted, for scrubbing it: a writable mount (a scrub that repairs needs one), its
+    /// top-level subvolume when that is mounted, else the shortest mount point.
+    fn mountpoint(dir: &Path, mounts: &[Mount]) -> Option<PathBuf> {
         let names = Self::devices(dir);
         mounts
             .iter()
-            .filter(|(_, source, _)| names.iter().any(|(name, _)| name == source))
-            .min_by_key(|(path, _, top)| (!top, path.as_os_str().len()))
-            .map(|(path, _, _)| path.clone())
+            .filter(|m| names.iter().any(|(name, _)| *name == m.source))
+            .min_by_key(|m| (!m.writable, !m.top, m.path.as_os_str().len()))
+            .map(|m| m.path.clone())
     }
 
     /// Where a filesystem the kernel knows is mounted.
@@ -183,7 +184,7 @@ impl Paths {
         Self::mountpoint(&self.sysfs.join("fs/btrfs").join(fsid), &mounts)
     }
 
-    fn filesystem(&self, fsid: String, mounts: &[(PathBuf, String, bool)]) -> Filesystem {
+    fn filesystem(&self, fsid: String, mounts: &[Mount]) -> Filesystem {
         let dir = self.sysfs.join("fs/btrfs").join(&fsid);
         let mountpoint = Self::mountpoint(&dir, mounts);
         // Which devid each device is: sysfs only numbers them, `btrfs filesystem show` names them.
@@ -276,8 +277,20 @@ fn parse_stats(text: &str) -> BTreeMap<String, i64> {
         .collect()
 }
 
-/// Mounts of btrfs filesystems: (mount point, source device's name, whether it is the top-level subvolume).
-fn mounts(mountinfo: &str) -> Vec<(PathBuf, String, bool)> {
+/// A mount of a btrfs filesystem.
+#[derive(Debug, PartialEq, Eq)]
+struct Mount {
+    path: PathBuf,
+    /// The source device's name (`sda`).
+    source: String,
+    /// Whether it is the top-level subvolume.
+    top: bool,
+    /// Whether this mount is read-write.
+    writable: bool,
+}
+
+/// Mounts of btrfs filesystems.
+fn mounts(mountinfo: &str) -> Vec<Mount> {
     mountinfo
         .lines()
         .filter_map(|line| {
@@ -292,7 +305,13 @@ fn mounts(mountinfo: &str) -> Vec<(PathBuf, String, bool)> {
             let mountpoint = unescape(left.get(4)?);
             let top = options.split(',').any(|o| o == "subvolid=5") || left.get(3) == Some(&"/");
             let name = source.rsplit('/').next()?.to_owned();
-            Some((PathBuf::from(mountpoint), name, top))
+            let writable = left.get(5).is_some_and(|o| o.split(',').any(|o| o == "rw"));
+            Some(Mount {
+                path: PathBuf::from(mountpoint),
+                source: name,
+                top,
+                writable,
+            })
         })
         .collect()
 }
@@ -413,9 +432,30 @@ mod tests {
         assert_eq!(m.len(), 3);
         assert_eq!(
             m[1],
-            (PathBuf::from("/srv/pool one"), "sda".to_owned(), true)
+            Mount {
+                path: PathBuf::from("/srv/pool one"),
+                source: "sda".to_owned(),
+                top: true,
+                writable: true,
+            }
         );
-        assert!(!m[2].2);
+        assert!(!m[2].top);
+    }
+
+    #[test]
+    fn prefers_a_writable_mount() {
+        // The top-level subvolume mounted read-only, subvolumes read-write: a scrub needs a writable mount.
+        let text = "62 28 0:44 / /mnt ro,noatime shared:125 - btrfs /dev/sdc ro,subvolid=5,subvol=/
+63 28 0:44 /data /srv/data rw,noatime shared:126 - btrfs /dev/sdc rw,subvolid=256,subvol=/data
+64 28 0:44 /data/x /srv/data/x/y rw,noatime shared:127 - btrfs /dev/sdc rw,subvolid=257,subvol=/data/x";
+        let m = mounts(text);
+        assert!(!m[0].writable && m[1].writable);
+        // A filesystem's sysfs directory, with its one device.
+        let dir = std::env::temp_dir().join(format!("spindle-agent-test-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("devices/sdc")).unwrap();
+        let found = Paths::mountpoint(&dir, &m);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found, Some(PathBuf::from("/srv/data")));
     }
 
     #[test]
