@@ -15,7 +15,6 @@ import { dateTime, hoursWindow, relative, span } from '../lib/format'
 import { diskHref, filesystemHref } from '../lib/router'
 import { useNow } from '../lib/useNow'
 import { plannedWhen, taskLabel } from '../lib/tasks'
-import { cx } from '../lib/cx'
 import { RunningNow } from './Running'
 import classes from './screens.module.css'
 
@@ -95,35 +94,6 @@ export function Schedule() {
   return (
     <>
       <RunningNow jobs={jobs} now={now} />
-      <Section title="How it runs">
-        <div className={cx('panel', classes.block, classes.prose)}>
-          <p>
-            Every disk is read {every(settings.interval)}; a disk that sleeps is not woken for it.
-          </p>
-          <p>
-            Scheduled work runs {hoursWindow(settings.hours)} ({settings.timeZone}), unless a disk
-            or filesystem has hours of its own. Short self-tests run {every(settings.shortEvery)}.
-            Each disk&apos;s whole surface is read by long self-tests {every(settings.longEvery)}:
-            in one test when it fits in the hours, else in slices, one a day, until the last sector
-            is read.
-          </p>
-          <p>
-            Btrfs filesystems are scrubbed {every(settings.scrubEvery)}. A scrub still running when
-            its hours end is paused, and goes on in the next ones. Only a scrub that read everything
-            counts: after one that failed or was canceled, the next is tried again a few hours
-            later.
-          </p>
-          <p>
-            The schedule runs one long job at a time: a scrub or a long self-test, never both. What
-            you start here runs at once, whatever the hours, unless a scrub or long self-test
-            already reads one of the same disks.
-          </p>
-          <p>
-            A rise of an error counter stays a warning for {span(settings.recent)}, then becomes a
-            notice.
-          </p>
-        </div>
-      </Section>
       {failed.length > 0 && (
         <Section title="Last run failed">
           <div className="panel">
@@ -131,7 +101,41 @@ export function Schedule() {
           </div>
         </Section>
       )}
-      <Section title="Planned">
+      <Section
+        title={
+          <>
+            Planned
+            <Info label="How the schedule runs">
+              <p>
+                Every disk is read {every(settings.interval)}; a disk that sleeps is not woken for
+                it.
+              </p>
+              <p>
+                Scheduled work runs {hoursWindow(settings.hours)} ({settings.timeZone}), unless a
+                disk or filesystem has hours of its own. Short self-tests run{' '}
+                {every(settings.shortEvery)}. Each disk&apos;s whole surface is read by long
+                self-tests {every(settings.longEvery)}: in one test when it fits in the hours, else
+                in slices, one a day, until the last sector is read.
+              </p>
+              <p>
+                Btrfs filesystems are scrubbed {every(settings.scrubEvery)}. A scrub still running
+                when its hours end is paused, and goes on in the next ones. Only a scrub that read
+                everything counts: after one that failed or was canceled, the next is tried again a
+                few hours later.
+              </p>
+              <p>
+                The schedule runs one long job at a time: a scrub or a long self-test, never both.
+                What you start here runs at once, whatever the hours, unless a scrub or long
+                self-test already reads one of the same disks.
+              </p>
+              <p>
+                A rise of an error counter stays a warning for {span(settings.recent)}, then becomes
+                a notice.
+              </p>
+            </Info>
+          </>
+        }
+      >
         <Table>
           <thead>
             <tr>
