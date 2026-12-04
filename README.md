@@ -264,7 +264,11 @@ link = "https://spindle.example.org"
 
 Priorities are ntfy's: `min`, `low`, `default`, `high`, `max`, or 1 to 5.
 
-- **Problems** (`errors`): the agent out of reach for two minutes, and back again.
+- **Problems** (`errors`): a disk's status getting worse, to a warning or failing (a counter that rose, a value
+  below its threshold, the disk's own health check, a disk that can't be read or is gone); a counter that rises on a
+  disk already in that state; the agent out of reach for two minutes, and back again. A disk's status is noted when
+  Spindle first sees it, not notified; a failed self-test and errors a scrub finds are notified with the test or
+  scrub.
 - **Self-tests** (`tests`): short and long tests and the slices of a long pass, when they start and when they end,
   with how they ended. A test started outside Spindle counts once Spindle sees it (one that ran between two
   readings, when it ended in the last two hours).

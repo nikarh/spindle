@@ -669,6 +669,15 @@ async fn filesystem_summaries(
     Ok(out)
 }
 
+/// Every disk with its own findings and status, without its filesystems' scrubs (which are notified as scrubs).
+pub async fn disk_health(app: &App) -> Result<Vec<DeviceSummary>, RpcError> {
+    let mut devices = Vec::new();
+    for row in device_rows(app, None).await? {
+        devices.push(build_device(app, row, &[]).await?.summary);
+    }
+    Ok(devices)
+}
+
 pub async fn overview(app: &Arc<App>) -> Result<Overview, RpcError> {
     let filesystems = filesystem_summaries(app, None).await?;
     let mut devices = Vec::new();

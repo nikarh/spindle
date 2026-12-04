@@ -160,16 +160,16 @@ fn event_of(
 }
 
 /// Stores the readings of one moment: each value whose latest stored value differs. Rises of tracked counters and
-/// new threshold failures become events. Returns how many events were written.
+/// new threshold failures become events. Returns the events' messages.
 pub async fn record(
     pool: &SqlitePool,
     device_id: i64,
     ts: i64,
     readings: &[Reading],
     latest: &mut HashMap<String, Stored>,
-) -> Result<usize, sqlx::Error> {
+) -> Result<Vec<String>, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let mut events = 0;
+    let mut events = Vec::new();
     for reading in readings {
         let stored = Stored::of(reading, ts);
         let before = latest.get(&reading.key);
@@ -210,7 +210,7 @@ pub async fn record(
             )
             .execute(&mut *tx)
             .await?;
-            events += 1;
+            events.push(message);
         }
         latest.insert(reading.key.clone(), stored);
     }
@@ -374,7 +374,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(events, 1);
+        assert_eq!(events, ["UltraDMA CRC Error Count rose from 0 to 20"]);
         let count = sqlx::query_scalar!("SELECT COUNT(*) FROM points WHERE key = 'ata.199'")
             .fetch_one(&pool)
             .await

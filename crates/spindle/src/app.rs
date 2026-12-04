@@ -69,6 +69,8 @@ pub struct Runtime {
     pub stopping: HashSet<i64>,
     /// When a scheduled task last failed to start: (task, id) → time.
     pub failed: HashMap<(String, i64), i64>,
+    /// Events of disks' values (rises, thresholds) since their last notification, by disk.
+    pub rises: HashMap<i64, Vec<String>>,
 }
 
 pub struct App {
@@ -284,7 +286,55 @@ impl App {
             }
         }
         self.read_filesystems(inventory.filesystems).await;
+        self.notify_health().await;
         self.notify();
+    }
+
+    /// Notifies disks whose status got worse (to a warning or failing) since it was last notified, and those whose
+    /// values rose (or failed) otherwise. A disk's first status is noted, not notified.
+    async fn notify_health(&self) {
+        let rises = std::mem::take(&mut self.runtime().rises);
+        let devices = match crate::ui::disk_health(self).await {
+            Ok(devices) => devices,
+            Err(e) => {
+                tracing::warn!(
+                    error = e.message,
+                    "Judging the disks' health for notifications failed"
+                );
+                return;
+            }
+        };
+        for d in devices {
+            // A failed self-test is notified as the test's end, scrubs' errors as the scrub's.
+            let findings: Vec<_> = d
+                .findings
+                .into_iter()
+                .filter(|f| !(f.key.is_none() && f.title.ends_with(" self-test failed")))
+                .collect();
+            let level = crate::health::level(&findings);
+            let stored =
+                sqlx::query_scalar!("SELECT notified_level FROM devices WHERE id = ?", d.id)
+                    .fetch_one(&self.pool)
+                    .await
+                    .ok()
+                    .flatten();
+            let before = stored.as_deref().and_then(Level::parse);
+            let rose = rises.get(&d.id).map_or(&[][..], Vec::as_slice);
+            let disk = notify::disk_name(&d.model, &d.name);
+            if let Some(n) = notify::health_change(&disk, d.id, before, level, &findings, rose) {
+                self.notifier.send(&n);
+            }
+            if before != Some(level) {
+                let level = level.as_str();
+                let _ = sqlx::query!(
+                    "UPDATE devices SET notified_level = ? WHERE id = ?",
+                    level,
+                    d.id
+                )
+                .execute(&self.pool)
+                .await;
+            }
+        }
     }
 
     /// The stored disk a kernel name is: as last read, else by the WWN the kernel knows (a disk asleep since the server
@@ -504,8 +554,9 @@ impl App {
         };
         let mut latest = db::latest(&self.pool, id).await?;
         let events = db::record(&self.pool, id, ts, &report.readings, &mut latest).await?;
-        if events > 0 {
-            tracing::info!(name, events, "Values changed");
+        if !events.is_empty() {
+            tracing::info!(name, events = events.len(), "Values changed");
+            self.runtime().rises.entry(id).or_default().extend(events);
         }
         sqlx::query!(
             "INSERT OR REPLACE INTO observations (device_id, ts, state) VALUES (?, ?, 'ok')",
@@ -900,7 +951,14 @@ impl App {
                 })
                 .collect();
             let mut latest = db::latest(&self.pool, device_id).await?;
-            db::record(&self.pool, device_id, ts, &readings, &mut latest).await?;
+            let events = db::record(&self.pool, device_id, ts, &readings, &mut latest).await?;
+            if !events.is_empty() {
+                self.runtime()
+                    .rises
+                    .entry(device_id)
+                    .or_default()
+                    .extend(events);
+            }
         }
         Ok(id)
     }
@@ -1303,5 +1361,62 @@ pub mod notify_tests {
         assert_eq!(unseen[0].priority, 4);
         read(&app, 101, None, failed).await;
         assert_eq!(drain(&mut more), []);
+    }
+
+    #[tokio::test]
+    async fn a_disk_getting_worse_is_notified_once() {
+        let pool = pool("notify-health").await;
+        let (app, mut messages) = app(&pool);
+        // Readings a minute apart (a second's rows replace each other).
+        let clock = Arc::new(std::sync::atomic::AtomicI64::new(now() - 3600));
+        let read = |app: &Arc<App>, reallocated: i64, failing: bool| {
+            let app = Arc::clone(app);
+            let ts = clock.fetch_add(60, std::sync::atomic::Ordering::Relaxed);
+            async move {
+                let mut report = report(100, None, Vec::new());
+                report.readings.push(Reading {
+                    key: "ata.5".to_owned(),
+                    name: None,
+                    raw: Some(reallocated),
+                    value: Some(100),
+                    worst: Some(100),
+                    thresh: Some(10),
+                    raw_string: Some(reallocated.to_string()),
+                    when_failed: failing.then(|| "now".to_owned()),
+                });
+                app.store_report("sda", 1000, ts, &report).await.unwrap();
+                app.notify_health().await;
+            }
+        };
+        // First seen: its status is noted.
+        read(&app, 0, false).await;
+        assert_eq!(drain(&mut messages), []);
+        // A counter rises: a warning, once.
+        read(&app, 8, false).await;
+        let sent = drain(&mut messages);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].title, "TEST MODEL (sda): warning");
+        assert!(
+            sent[0]
+                .message
+                .starts_with("Reallocated Sectors Count rose from 0 to 8.")
+        );
+        assert_eq!(sent[0].priority, 4);
+        read(&app, 8, false).await;
+        assert_eq!(drain(&mut messages), []);
+        // It rises again: the disk is in a warning already, the rise is news.
+        read(&app, 9, false).await;
+        let sent = drain(&mut messages);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].title, "TEST MODEL (sda): values rose");
+        // Spindle restarts: nothing new. Then the counter falls below its threshold: failing.
+        drop(app);
+        let (app, mut messages) = self::app(&pool);
+        read(&app, 9, false).await;
+        assert_eq!(drain(&mut messages), []);
+        read(&app, 9, true).await;
+        let sent = drain(&mut messages);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].title, "TEST MODEL (sda): failing");
     }
 }

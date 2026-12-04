@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT notified_level FROM devices WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "notified_level",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "devices",
+            "name": "notified_level"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "930e40b660bf977bc00954bbf405e6352fb6711a32c680ad998433cf1018fb3b"
+}

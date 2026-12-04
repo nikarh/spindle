@@ -17,6 +17,7 @@ use tokio_rustls::rustls;
 
 use crate::api::ScrubErrors;
 use crate::config::{self, Phases, Priority};
+use crate::health::{Finding, Level};
 
 /// Messages waiting to be sent; more are dropped.
 const QUEUE: usize = 64;
@@ -499,6 +500,54 @@ pub fn test_notification() -> Notification {
     }
 }
 
+/// What a disk's health has to notify, if anything: a status worse than `before` (to a warning or failing), or else
+/// values that rose (or fell below a threshold), the events in `rose`. `before` is `None` while the disk's status was
+/// never known: that is noted, not notified.
+pub fn health_change(
+    disk: &str,
+    device_id: i64,
+    before: Option<Level>,
+    now: Level,
+    findings: &[Finding],
+    rose: &[String],
+) -> Option<Notification> {
+    let before = before?;
+    let worse = now > before && now >= Level::Warning;
+    if !worse && rose.is_empty() {
+        return None;
+    }
+    let mut lines: Vec<String> = rose.iter().map(|r| format!("{r}.")).collect();
+    if worse {
+        for f in findings.iter().filter(|f| f.level >= Level::Warning) {
+            let line = match f.key {
+                None if f.title == "Couldn't be read" => format!("{}: {}", f.title, f.detail),
+                _ => format!("{}.", f.title.trim_end_matches('.')),
+            };
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+        }
+    }
+    let more = lines.len().saturating_sub(4);
+    lines.truncate(4);
+    if more > 0 {
+        lines.push(format!("And {more} more."));
+    }
+    let (title, tag) = match now {
+        _ if !worse => (format!("{disk}: values rose"), "chart_with_upwards_trend"),
+        Level::Failing => (format!("{disk}: failing"), "rotating_light"),
+        _ => (format!("{disk}: warning"), "warning"),
+    };
+    Some(Notification {
+        kind: Kind::Error,
+        problem: true,
+        title,
+        message: lines.join("\n"),
+        tag,
+        target: Target::Disk(device_id),
+    })
+}
+
 /// Who started a test or scrub, as a message says it.
 fn started_by(origin: &str) -> &'static str {
     match origin {
@@ -887,6 +936,63 @@ pub mod tests {
             .unwrap();
         assert_eq!(message.click, None);
         assert_eq!(message.tags, ["x"]);
+    }
+
+    #[test]
+    fn health_changes() {
+        let finding = |level, title: &str, detail: &str| Finding {
+            level,
+            key: None,
+            title: title.to_owned(),
+            detail: detail.to_owned(),
+            since: None,
+        };
+        let unreadable = [finding(
+            Level::Warning,
+            "Couldn't be read",
+            "smartctl failed",
+        )];
+        let change = |before, now, findings: &[Finding], rose: &[&str]| {
+            let rose: Vec<String> = rose.iter().map(|r| (*r).to_owned()).collect();
+            health_change("MODEL (sda)", 3, before, now, findings, &rose)
+        };
+        // First known: noted, not notified, whatever it is.
+        assert_eq!(change(None, Level::Failing, &unreadable, &["x rose"]), None);
+        // Worse, to a warning or failing.
+        let n = change(Some(Level::Ok), Level::Warning, &unreadable, &[]).unwrap();
+        assert_eq!(n.title, "MODEL (sda): warning");
+        assert_eq!(n.message, "Couldn't be read: smartctl failed");
+        assert_eq!(
+            (n.kind, n.problem, n.target),
+            (Kind::Error, true, Target::Disk(3))
+        );
+        let failing = [
+            finding(Level::Failing, "The disk's own health check fails", "…"),
+            finding(Level::Notice, "Not scrubbed for 400 days", "…"),
+        ];
+        let n = change(Some(Level::Warning), Level::Failing, &failing, &[]).unwrap();
+        assert_eq!(n.title, "MODEL (sda): failing");
+        assert_eq!(n.message, "The disk's own health check fails.");
+        // Only a little worse (a notice), the same, or better: nothing.
+        assert_eq!(change(Some(Level::Ok), Level::Notice, &[], &[]), None);
+        assert_eq!(
+            change(Some(Level::Warning), Level::Warning, &unreadable, &[]),
+            None
+        );
+        assert_eq!(change(Some(Level::Failing), Level::Ok, &[], &[]), None);
+        // A rise on a disk that is in a warning already, and one that makes it one.
+        let rise = "Reallocated sectors rose from 0 to 8";
+        let n = change(Some(Level::Warning), Level::Warning, &[], &[rise]).unwrap();
+        assert_eq!(n.title, "MODEL (sda): values rose");
+        assert_eq!(n.message, "Reallocated sectors rose from 0 to 8.");
+        let found = [finding(
+            Level::Warning,
+            "Reallocated sectors rose from 0 to 8",
+            "",
+        )];
+        let n = change(Some(Level::Ok), Level::Warning, &found, &[rise]).unwrap();
+        assert_eq!(n.title, "MODEL (sda): warning");
+        assert_eq!(n.message, "Reallocated sectors rose from 0 to 8.");
     }
 
     #[test]

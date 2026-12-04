@@ -33,6 +33,12 @@ impl Level {
             Self::Failing => "failing",
         }
     }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        [Self::Ok, Self::Notice, Self::Warning, Self::Failing]
+            .into_iter()
+            .find(|l| l.as_str() == s)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
