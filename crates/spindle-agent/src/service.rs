@@ -186,9 +186,16 @@ impl Service {
                 disks: self.paths.disks(),
                 filesystems: self.paths.filesystems(),
             }),
-            Method::ReadSmart { disk } => reply(
+            Method::ReadSmart { disk, wake } => reply(
                 self.disk(&disk)
-                    .and_then(|disk| self.smartctl(&disk, &["-x", "-n", "standby"]))
+                    .and_then(|disk| {
+                        let args: &[&str] = if wake {
+                            &["-x"]
+                        } else {
+                            &["-x", "-n", "standby"]
+                        };
+                        self.smartctl(&disk, args)
+                    })
                     .map(|output| Output { output }),
             ),
             Method::ReadProgress { disk } => reply(

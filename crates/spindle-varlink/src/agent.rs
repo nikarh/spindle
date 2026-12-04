@@ -152,7 +152,12 @@ pub enum Method {
     #[serde(rename = "io.spindle.Agent.Inventory")]
     Inventory {},
     #[serde(rename = "io.spindle.Agent.ReadSmart")]
-    ReadSmart { disk: String },
+    ReadSmart {
+        disk: String,
+        /// Read a sleeping disk too, waking it. Left out when false, so agents from before it still understand.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        wake: bool,
+    },
     #[serde(rename = "io.spindle.Agent.ReadProgress")]
     ReadProgress { disk: String },
     #[serde(rename = "io.spindle.Agent.StartTest")]
@@ -348,9 +353,10 @@ impl Client {
         self.call(&Method::Inventory {})
     }
 
-    pub fn read_smart(&self, disk: &str) -> Result<String, Error> {
+    pub fn read_smart(&self, disk: &str, wake: bool) -> Result<String, Error> {
         self.call::<Output>(&Method::ReadSmart {
             disk: disk.to_owned(),
+            wake,
         })
         .map(|o| o.output)
     }

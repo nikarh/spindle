@@ -56,8 +56,9 @@ type ScrubState (running: bool, exited: ?Exit, file: ?ScrubFile)
 
 method Inventory() -> (disks: []Disk, filesystems: []Filesystem)
 
-# smartctl --json=c -x -n standby: a sleeping disk isn't woken. Its output, as is.
-method ReadSmart(disk: string) -> (output: string)
+# smartctl --json=c -x -n standby: a sleeping disk isn't woken, unless wake is true (then without -n standby). Its
+# output, as is.
+method ReadSmart(disk: string, wake: ?bool) -> (output: string)
 
 # smartctl --json=c -n standby -c -l selective: only how far a running self-test has got, cheap enough to ask every
 # few seconds. Its output, as is.
