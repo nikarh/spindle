@@ -21,6 +21,7 @@ interface Results {
   'device.acknowledge': null
   'device.test': null
   'device.testAbort': null
+  'device.passResume': null
   'device.forget': null
   'filesystem.get': FilesystemDetail
   'scrub.start': null

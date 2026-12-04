@@ -348,12 +348,13 @@ since: number | null, };
 export type Ideal = "low" | "high" | "";
 
 /**
- * A scrub that runs or is paused, or a self-test that runs.
+ * A scrub that runs or is paused, a self-test that runs, or a long pass between its slices.
  */
 export type Job = { 
 /**
- * `scrub`, or the self-test's kind: `short`, `long`, `selective` (a slice of a long pass) or `unknown` (found
- * running, started by something else).
+ * `scrub`, `pass` (a long pass under way with no slice running: paused until its next hours), or the self-test's
+ * kind: `short`, `long`, `selective` (a slice of a long pass) or `unknown` (found running, started by something
+ * else).
  */
 kind: string, deviceId: number | null, filesystemId: number | null, 
 /**
@@ -442,7 +443,7 @@ export type Outcome = "running" | "paused" | "passed" | "failed" | "stopped";
  */
 export type Overview = { host: string, version: string, now: number, devices: Array<DeviceSummary>, filesystems: Array<FilesystemSummary>, schedule: Array<Planned>, settings: Settings, agent: AgentStatus, 
 /**
- * What runs now: scrubs (running or paused) first, then self-tests.
+ * What runs now: scrubs (running or paused) first, then self-tests, then paused long passes.
  */
 jobs: Array<Job>, };
 

@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.device_id, p.started_at, p.sectors, p.next_lba, d.name, d.capacity FROM long_passes p\n               JOIN devices d ON d.id = p.device_id\n               WHERE p.status = 'running'\n                 AND NOT EXISTS (SELECT 1 FROM self_tests t WHERE t.pass_id = p.id AND t.status = 'running')\n               ORDER BY p.started_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "device_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "long_passes",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "name": "started_at",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "long_passes",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "name": "sectors",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "long_passes",
+            "name": "sectors"
+          }
+        }
+      },
+      {
+        "name": "next_lba",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "long_passes",
+            "name": "next_lba"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "devices",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "capacity",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "devices",
+            "name": "capacity"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e59b8cb34555f865adf878c6a0cdb6b279015c8d2050ac54ee4cd349f3cb8fff"
+}

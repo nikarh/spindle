@@ -339,6 +339,29 @@ impl App {
         result
     }
 
+    /// Goes on with a disk's long pass now, from the UI: the rest of it in one selective self-test (`device.passResume`).
+    pub async fn resume_pass(self: &Arc<Self>, device: i64) -> Result<(), String> {
+        let pass = sqlx::query!(
+            r#"SELECT id AS "id!", sectors, next_lba FROM long_passes
+               WHERE device_id = ? AND status = 'running' ORDER BY started_at DESC LIMIT 1"#,
+            device
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("this disk has no long pass under way")?;
+        let (first, last) = rest_of_pass(pass.next_lba, pass.sectors)
+            .ok_or("the long pass has nothing left to read")?;
+        self.start_test(
+            device,
+            TestKind::Selective,
+            "manual",
+            Some((first, last)),
+            Some(pass.id),
+        )
+        .await
+    }
+
     /// The latest failed start of a scheduled task.
     async fn start_failure(
         &self,
@@ -867,6 +890,11 @@ impl App {
     }
 }
 
+/// The sectors a long pass has left to read, from where it got to to the disk's last sector, if any.
+fn rest_of_pass(next_lba: i64, sectors: i64) -> Option<(i64, i64)> {
+    (next_lba < sectors).then_some((next_lba.max(0), sectors - 1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -879,6 +907,16 @@ mod tests {
             .unwrap()
             .timestamp()
             .as_second()
+    }
+
+    #[test]
+    fn the_rest_of_a_pass() {
+        // 1000 sectors, 400 read: 400..=999 left.
+        assert_eq!(rest_of_pass(400, 1000), Some((400, 999)));
+        assert_eq!(rest_of_pass(0, 1000), Some((0, 999)));
+        assert_eq!(rest_of_pass(999, 1000), Some((999, 999)));
+        // Everything read (the pass passes when its last slice is recorded): nothing to start.
+        assert_eq!(rest_of_pass(1000, 1000), None);
     }
 
     #[test]

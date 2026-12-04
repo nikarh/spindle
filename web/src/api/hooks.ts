@@ -81,6 +81,7 @@ type Mutating =
   | 'device.acknowledge'
   | 'device.test'
   | 'device.testAbort'
+  | 'device.passResume'
   | 'device.forget'
   | 'scrub.start'
   | 'scrub.pause'

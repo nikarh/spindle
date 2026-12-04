@@ -338,6 +338,7 @@ function Acknowledge({ detail, onClose }: { detail: DeviceDetail; onClose: () =>
 function Actions({ detail }: { detail: DeviceDetail }) {
   const [acknowledging, setAcknowledging] = useState(false)
   const test = useAction('device.test', 'Self-test started')
+  const resumePass = useAction('device.passResume', 'Long pass goes on')
   const abort = useAction('device.testAbort', 'Self-test stopped')
   const forget = useAction('device.forget', 'Forgotten')
   const overview = useOverview()
@@ -345,7 +346,11 @@ function Actions({ detail }: { detail: DeviceDetail }) {
   const present = d.state !== 'missing'
   // A long test doesn't start on a disk a scrub reads.
   const blocked = d.test === null ? overlap(overview.data?.jobs, [d.id]) : null
-  const running = overview.data?.jobs.find((j) => j.deviceId === d.id && j.kind !== 'scrub')
+  const running = overview.data?.jobs.find(
+    (j) => j.deviceId === d.id && j.kind !== 'scrub' && j.kind !== 'pass',
+  )
+  // A long pass between its slices: it can go on now, from where it got to.
+  const pass = overview.data?.jobs.find((j) => j.deviceId === d.id && j.kind === 'pass')
   return (
     <>
       <div className={classes.actions}>
@@ -360,6 +365,26 @@ function Actions({ detail }: { detail: DeviceDetail }) {
             }}
           >
             Acknowledge
+          </Button>
+        )}
+        {d.test === null && pass !== undefined && (
+          <Button
+            size="xs"
+            variant="light"
+            color="oxide"
+            leftSection={<IconPlayerPlay size={14} />}
+            disabled={!present || blocked !== null}
+            title={
+              blocked === null
+                ? 'Reads the rest of the disk now, in one self-test that runs past the hours'
+                : capitalize(blocked)
+            }
+            loading={resumePass.isPending}
+            onClick={() => {
+              resumePass.mutate({ id: d.id })
+            }}
+          >
+            Resume long pass{pass.percent === null ? '' : ` (${String(pass.percent)}% read)`}
           </Button>
         )}
         {d.test === null ? (

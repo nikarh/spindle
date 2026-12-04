@@ -66,6 +66,11 @@ pub enum Call {
     /// Result: `null`.
     #[serde(rename = "device.testAbort")]
     DeviceTestAbort(IdParams),
+    /// Result: `null`, once the disk accepted the test. Goes on with the disk's long pass where it got to, now: the
+    /// rest of the disk as one selective self-test started from the UI, which the schedule doesn't stop when its
+    /// hours end. Stopped, the pass keeps what it read, and the schedule's slices go on from there.
+    #[serde(rename = "device.passResume")]
+    DevicePassResume(IdParams),
     /// Result: `null`. Forgets a disk that is gone, with its history.
     #[serde(rename = "device.forget")]
     DeviceForget(IdParams),
@@ -204,17 +209,18 @@ pub struct Overview {
     pub schedule: Vec<Planned>,
     pub settings: Settings,
     pub agent: AgentStatus,
-    /// What runs now: scrubs (running or paused) first, then self-tests.
+    /// What runs now: scrubs (running or paused) first, then self-tests, then paused long passes.
     pub jobs: Vec<Job>,
 }
 
-/// A scrub that runs or is paused, or a self-test that runs.
+/// A scrub that runs or is paused, a self-test that runs, or a long pass between its slices.
 #[derive(Debug, Serialize, Clone, PartialEq, Eq)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
 #[serde(rename_all = "camelCase")]
 pub struct Job {
-    /// `scrub`, or the self-test's kind: `short`, `long`, `selective` (a slice of a long pass) or `unknown` (found
-    /// running, started by something else).
+    /// `scrub`, `pass` (a long pass under way with no slice running: paused until its next hours), or the self-test's
+    /// kind: `short`, `long`, `selective` (a slice of a long pass) or `unknown` (found running, started by something
+    /// else).
     pub kind: String,
     pub device_id: Option<i64>,
     pub filesystem_id: Option<i64>,

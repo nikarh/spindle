@@ -79,6 +79,12 @@ pub async fn call(app: &Arc<App>, call: Call) -> Result<Value, RpcError> {
                 .map_err(|e| error(ErrorCode::Conflict, e))?;
             Ok(Value::Null)
         }
+        Call::DevicePassResume(p) => {
+            app.resume_pass(p.id)
+                .await
+                .map_err(|e| error(ErrorCode::Conflict, e))?;
+            Ok(Value::Null)
+        }
         Call::DeviceTestAbort(p) => {
             app.abort_test(p.id)
                 .await

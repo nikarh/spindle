@@ -103,6 +103,35 @@ function ScrubActions({ job, jobs }: { job: Job; jobs: Job[] }) {
   )
 }
 
+/** A long pass between its slices: going on now reads the rest of the disk in one test. */
+function PassActions({ job, jobs }: { job: Job; jobs: Job[] }) {
+  const resume = useAction('device.passResume', `Long pass of ${job.subject} goes on`)
+  const blocked = overlap(jobs, [job.deviceId ?? 0])
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="light"
+        color="oxide"
+        leftSection={<IconPlayerPlay size={16} />}
+        loading={resume.isPending}
+        disabled={blocked !== null}
+        title={
+          blocked === null
+            ? 'Reads the rest of the disk now, in one self-test that runs past the hours'
+            : capitalize(blocked)
+        }
+        onClick={() => {
+          resume.mutate({ id: job.deviceId ?? 0 })
+        }}
+      >
+        Resume
+      </Button>
+      {blocked !== null && <div className={classes.blocked}>Waits: {blocked}</div>}
+    </>
+  )
+}
+
 function abortText(job: Job): string {
   switch (job.kind) {
     case 'long':
@@ -136,11 +165,13 @@ function TestActions({ job }: { job: Job }) {
 
 function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
   const scrub = job.kind === 'scrub'
+  const pass = job.kind === 'pass'
   const paused = job.pausedBy !== null
   const link = scrub ? filesystemHref(job.filesystemId ?? 0) : diskHref(job.deviceId ?? 0)
   const Icon = scrub ? IconRefreshDot : IconStethoscope
   let state: string
-  if (paused)
+  if (pass) state = 'Paused: the next slice goes on in its hours'
+  else if (paused)
     state = job.pausedBy === 'user' ? 'Paused from here' : 'Paused: goes on in its next hours'
   else if (job.asleep) state = 'Disk asleep'
   else state = 'Running'
@@ -165,7 +196,13 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
         </span>
       </div>
       <div className={classes.actions}>
-        {scrub ? <ScrubActions job={job} jobs={jobs} /> : <TestActions job={job} />}
+        {scrub ? (
+          <ScrubActions job={job} jobs={jobs} />
+        ) : pass ? (
+          <PassActions job={job} jobs={jobs} />
+        ) : (
+          <TestActions job={job} />
+        )}
       </div>
       <div className={classes.body}>
         <Progress
@@ -180,7 +217,7 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
             {state}
             {job.percent === null
               ? ''
-              : `, ${String(job.percent)}% ${job.kind === 'selective' ? 'of this slice' : 'done'}`}
+              : `, ${String(job.percent)}% ${job.kind === 'selective' ? 'of this slice' : pass ? 'of the disk read' : 'done'}`}
           </span>
           {job.bytesTotal > 0 && (
             <span>
@@ -209,7 +246,7 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
   )
 }
 
-/** Every running job (and paused scrub), or nothing at all when none runs. */
+/** Every running job (and paused scrub or long pass), or nothing at all when none runs. */
 export function RunningNow({ jobs, now }: { jobs: Job[]; now: number }) {
   if (jobs.length === 0) return null
   return (

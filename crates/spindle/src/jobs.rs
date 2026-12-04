@@ -34,6 +34,7 @@ fn describe(job: &Job, on: &[&JobDisk]) -> String {
         "scrub" => format!("{subject} is being scrubbed on {}{done}", names(on)),
         "long" => format!("{subject} runs a long self-test{done}"),
         "selective" => format!("{subject} runs a slice of its long self-test{done}"),
+        "pass" => format!("{subject}'s long pass is paused{done}"),
         "short" => format!("{subject} runs a short self-test{done}"),
         _ => format!("{subject} runs a self-test something else started{done}"),
     }
@@ -55,7 +56,56 @@ impl App {
     pub async fn jobs(&self) -> Result<Vec<Job>, sqlx::Error> {
         let mut jobs = self.scrub_jobs().await?;
         jobs.extend(self.test_jobs().await?);
+        jobs.extend(self.paused_passes().await?);
         Ok(jobs)
+    }
+
+    /// Long passes under way with none of their slices running: paused, like a scrub between its hours, and resumed
+    /// from the UI with `device.passResume`. Not a long job: they hold back nothing.
+    async fn paused_passes(&self) -> Result<Vec<Job>, sqlx::Error> {
+        let passes = sqlx::query!(
+            r#"SELECT p.device_id, p.started_at, p.sectors, p.next_lba, d.name, d.capacity FROM long_passes p
+               JOIN devices d ON d.id = p.device_id
+               WHERE p.status = 'running'
+                 AND NOT EXISTS (SELECT 1 FROM self_tests t WHERE t.pass_id = p.id AND t.status = 'running')
+               ORDER BY p.started_at"#
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(passes
+            .into_iter()
+            .map(|p| {
+                let sector_bytes = p.capacity / p.sectors.max(1);
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_precision_loss,
+                    reason = "a percentage"
+                )]
+                let percent =
+                    (p.next_lba as f64 * 100.0 / p.sectors.max(1) as f64).clamp(0.0, 100.0) as i64;
+                Job {
+                    kind: "pass".to_owned(),
+                    device_id: Some(p.device_id),
+                    filesystem_id: None,
+                    disks: vec![JobDisk {
+                        id: p.device_id,
+                        name: p.name.clone(),
+                    }],
+                    subject: p.name,
+                    origin: "schedule".to_owned(),
+                    started_at: p.started_at,
+                    paused_by: Some("schedule".to_owned()),
+                    percent: Some(percent),
+                    bytes_done: p.next_lba * sector_bytes,
+                    bytes_total: p.sectors * sector_bytes,
+                    first_lba: None,
+                    last_lba: None,
+                    asleep: false,
+                    read_at: None,
+                    long: false,
+                }
+            })
+            .collect())
     }
 
     async fn scrub_jobs(&self) -> Result<Vec<Job>, sqlx::Error> {

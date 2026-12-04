@@ -23,6 +23,8 @@ export function describe(job: Job, on: JobDisk[] = []): string {
       return `${job.subject} runs a slice of its long self-test${done}`
     case 'short':
       return `${job.subject} runs a short self-test${done}`
+    case 'pass':
+      return `${job.subject}’s long pass is paused${done}`
     default:
       return `${job.subject} runs a self-test something else started${done}`
   }
