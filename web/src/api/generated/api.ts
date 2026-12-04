@@ -499,7 +499,8 @@ export type Scrub = { id: number,
  */
 origin: string, startedAt: number, finishedAt: number | null, 
 /**
- * `running`, `paused`, `finished`, `canceled`, `interrupted`, `failed`.
+ * `running`, `paused`, `finished`, `canceled`, `interrupted`, `failed`; `ended` for one run outside Spindle
+ * (whether it read everything isn't known).
  */
 status: string, 
 /**

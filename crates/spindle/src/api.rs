@@ -659,7 +659,8 @@ pub struct Scrub {
     pub origin: String,
     pub started_at: i64,
     pub finished_at: Option<i64>,
-    /// `running`, `paused`, `finished`, `canceled`, `interrupted`, `failed`.
+    /// `running`, `paused`, `finished`, `canceled`, `interrupted`, `failed`; `ended` for one run outside Spindle
+    /// (whether it read everything isn't known).
     pub status: String,
     /// Who paused it: `schedule` (resumed in its next hours) or `user`.
     pub paused_by: Option<String>,

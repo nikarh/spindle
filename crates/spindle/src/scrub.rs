@@ -10,7 +10,7 @@ use sqlx::SqlitePool;
 
 use spindle_varlink::agent::{AgentError, Exit};
 
-use crate::agent::{CallError, Filesystem, ScrubFile};
+use crate::agent::{CallError, Filesystem, ScrubFile, ScrubState};
 use crate::api::ScrubErrors;
 use crate::app::{App, Watched};
 use crate::db::{self, now};
@@ -18,8 +18,6 @@ use crate::health::Level;
 
 /// How often a running scrub's progress is read.
 const SCRUB_POLL: Duration = Duration::from_secs(15);
-/// A status file not written for this long belongs to a scrub that no longer runs.
-const STALE: i64 = 180;
 
 /// How a scrub ended, for its row and its event.
 struct Outcome {
@@ -109,6 +107,9 @@ impl App {
         if let Err(e) = self.agent.start_scrub(&fsid, false).await {
             self.runtime().scrubs.remove(&fs_id);
             let message = e.to_string();
+            if matches!(e, CallError::Refused(AgentError::Busy { .. })) {
+                return self.found_running(fs_id, message).await;
+            }
             // btrfs ran and failed at once (the agent refused nothing): a run of its own that failed. btrfs-progs
             // may have written a status file for it, which isn't then taken for a scrub something else ran.
             if !matches!(e, CallError::Refused(AgentError::Failed { .. })) {
@@ -172,8 +173,12 @@ impl App {
         self.claim(fs_id, &origin);
         if let Err(e) = self.agent.start_scrub(&fsid, true).await {
             self.runtime().scrubs.remove(&fs_id);
-            // Nothing to resume (btrfs-progs lost its place): the paused scrub is over.
-            if let CallError::Refused(refusal) = &e {
+            if matches!(e, CallError::Refused(AgentError::Busy { .. })) {
+                return self.found_running(fs_id, e.to_string()).await;
+            }
+            // btrfs ran and refused (nothing to resume: btrfs-progs lost its place): the paused scrub is over. Refused
+            // by the agent (busy: btrfs is scrubbing already, or the agent stops), it stays paused.
+            if let CallError::Refused(refusal @ AgentError::Failed { .. }) = &e {
                 let message = refusal.to_string();
                 let _ = sqlx::query!(
                     "UPDATE scrubs SET status = 'interrupted', paused_by = NULL, finished_at = ?, message = ?
@@ -318,6 +323,8 @@ impl App {
         since: Option<i64>,
     ) -> bool {
         let mut wait = Duration::from_secs(2);
+        // The kernel's last progress of a scrub something else runs: what it got to once it is over.
+        let mut last: Option<ScrubFile> = None;
         loop {
             tokio::time::sleep(wait).await;
             wait = SCRUB_POLL;
@@ -338,19 +345,29 @@ impl App {
                 // Until the agent answers again; the UI says it doesn't.
                 Err(CallError::Unreachable(_)) => continue,
             };
-            // The status file still holds the previous scrub until btrfs-progs writes the new one.
+            // The status file still holds the previous scrub until btrfs-progs writes the new one; one something else
+            // runs has none the agent can read, only the kernel's progress.
+            let own = origin != "external";
             let file = state
                 .file
-                .filter(|f| since.is_none_or(|since| f.started() >= since - 5));
-            if state.running {
-                if let Some(file) = &file {
-                    let (errors, per_device) = scrub_errors(file);
+                .filter(|f| own && since.is_none_or(|since| f.started() >= since - 5));
+            // Running: the agent's `btrfs scrub`, or the kernel's scrub (an agent's restart leaves it running).
+            if state.running || state.kernel.is_some() {
+                let kernel_bytes = state.kernel.as_ref().map_or(0, ScrubFile::bytes_done);
+                if let Some(progress) = file.as_ref().or(state.kernel.as_ref()) {
+                    let (errors, per_device) = scrub_errors(progress);
+                    // The kernel counts from the last resume, btrfs-progs from the start: whichever is further
+                    // (btrfs-progs' file stands still once its process is gone).
+                    let bytes = file
+                        .as_ref()
+                        .map_or(0, ScrubFile::bytes_done)
+                        .max(kernel_bytes);
                     let _ = update_scrub(
                         &self.pool,
                         scrub_id,
                         "running",
                         None,
-                        file.bytes_done(),
+                        bytes,
                         &errors,
                         &per_device,
                         None,
@@ -358,10 +375,18 @@ impl App {
                     .await;
                     self.notify();
                 }
+                if !own {
+                    last = state.kernel;
+                }
                 continue;
             }
             let stop = self.runtime().scrubs.get(&fs_id).and_then(|w| w.stop);
-            let (outcome, resume) = outcome(file.as_ref(), state.exited.as_ref(), stop, origin);
+            let (outcome, resume) = if own {
+                outcome(file.as_ref(), state.exited.as_ref(), stop, origin)
+            } else {
+                (external_outcome(last.as_ref(), stop), false)
+            };
+            let file = file.or(last);
             let errors = file.as_ref().map_or_default(scrub_errors).0;
             tracing::info!(
                 fsid,
@@ -416,74 +441,143 @@ impl App {
         .await;
     }
 
-    /// A scrub something else runs (or ran): btrfs-progs' status file has it.
-    pub async fn check_external_scrub(&self, fs_id: i64, fs: &Filesystem) {
+    /// A scrub the kernel runs that Spindle doesn't follow, found with every reading of the filesystems.
+    pub async fn check_external_scrub(self: &Arc<Self>, fs_id: i64, fs: &Filesystem) {
         if self.runtime().scrubs.contains_key(&fs_id) {
             return;
         }
         let Ok(state) = self.agent.scrub_status(&fs.fsid).await else {
             return;
         };
-        let Some(file) = state.file else { return };
-        if let Err(e) = self.note_external_scrub(fs_id, fs, &file).await {
-            tracing::error!(fsid = %fs.fsid, error = %e, "Noting a scrub failed");
+        let result = if state.running || state.kernel.is_some() {
+            self.follow_found_scrub(fs_id, fs, &state).await.map(|_| ())
+        } else {
+            self.end_lost_external_scrubs(fs_id).await
+        };
+        if let Err(e) = result {
+            tracing::error!(fsid = %fs.fsid, error = %e, "Following a scrub failed");
         }
     }
 
-    async fn note_external_scrub(
-        &self,
+    /// Follows a scrub found running: Spindle's own when the agent's btrfs-progs records it unfinished and it is one
+    /// Spindle knows by its start (lost track of when Spindle or the agent restarted, or paused or ended by mistake),
+    /// which is taken up again as it was, as if it never stopped; else one something else started, noted as
+    /// `external`. Returns whether it was Spindle's own.
+    async fn follow_found_scrub(
+        self: &Arc<Self>,
         fs_id: i64,
         fs: &Filesystem,
-        file: &ScrubFile,
-    ) -> Result<(), sqlx::Error> {
-        let started = file.started();
-        if started == 0 {
-            return Ok(());
+        state: &ScrubState,
+    ) -> Result<bool, sqlx::Error> {
+        if let Some(file) = state
+            .file
+            .as_ref()
+            .filter(|f| !f.finished() && !f.canceled())
+        {
+            let started = file.started();
+            let known = sqlx::query!(
+                r#"SELECT id AS "id!", origin FROM scrubs
+                   WHERE filesystem_id = ? AND origin != 'external' AND ABS(started_at - ?) < 120
+                   ORDER BY started_at DESC LIMIT 1"#,
+                fs_id,
+                started
+            )
+            .fetch_optional(&self.pool)
+            .await?;
+            if let Some(row) = known {
+                sqlx::query!(
+                    "UPDATE scrubs SET status = 'running', paused_by = NULL, finished_at = NULL, message = NULL
+                     WHERE id = ?",
+                    row.id
+                )
+                .execute(&self.pool)
+                .await?;
+                tracing::info!(fsid = %fs.fsid, scrub = row.id, "Following again a scrub that went on running");
+                self.spawn_watch(fs_id, row.id, fs.fsid.clone(), row.origin, None);
+                self.notify();
+                return Ok(true);
+            }
         }
-        // A scrub Spindle ran (resumed ones included), or one already noted.
-        let known = sqlx::query!(
-            r#"SELECT id AS "id!", status FROM scrubs
-               WHERE filesystem_id = ?1
-                 AND (ABS(started_at - ?2) < 120 OR (started_at <= ?2 AND COALESCE(finished_at, ?2) >= ?2 - 120))
+        let ts = now();
+        let running = sqlx::query_scalar!(
+            r#"SELECT id AS "id!" FROM scrubs WHERE filesystem_id = ? AND origin = 'external' AND status = 'running'
                ORDER BY started_at DESC LIMIT 1"#,
-            fs_id,
-            started
+            fs_id
         )
         .fetch_optional(&self.pool)
         .await?;
-        let state = external_status(file, now());
-        let finished = (state != "running").then(|| started + file.duration());
-        let (errors, per_device) = scrub_errors(file);
-        let id = match known {
-            // Spindle's, or already noted and over.
-            Some(row) if row.status != "running" => return Ok(()),
-            Some(row) => row.id,
-            None => {
-                let used = fs.used;
-                sqlx::query_scalar!(
-                    r#"INSERT INTO scrubs (filesystem_id, origin, started_at, status, bytes_total)
-                       VALUES (?, 'external', ?, 'running', ?) RETURNING id AS "id!""#,
-                    fs_id,
-                    started,
-                    used
-                )
-                .fetch_one(&self.pool)
-                .await?
-            }
+        let id = if let Some(id) = running {
+            id
+        } else {
+            let used = fs.used;
+            let id = sqlx::query_scalar!(
+                r#"INSERT INTO scrubs (filesystem_id, origin, started_at, status, bytes_total)
+                   VALUES (?, 'external', ?, 'running', ?) RETURNING id AS "id!""#,
+                fs_id,
+                ts,
+                used
+            )
+            .fetch_one(&self.pool)
+            .await?;
+            db::event(
+                &self.pool,
+                ts,
+                None,
+                Some(fs_id),
+                "scrub",
+                Level::Ok,
+                "Scrub started outside Spindle",
+            )
+            .await?;
+            id
         };
-        update_scrub(
-            &self.pool,
-            id,
-            state,
-            finished,
-            file.bytes_done(),
-            &errors,
-            &per_device,
-            None,
+        self.spawn_watch(fs_id, id, fs.fsid.clone(), "external".to_owned(), None);
+        self.notify();
+        Ok(false)
+    }
+
+    /// Scrubs something else ran that were running when Spindle stopped, and ended meanwhile.
+    async fn end_lost_external_scrubs(&self, fs_id: i64) -> Result<(), sqlx::Error> {
+        let ended = sqlx::query!(
+            "UPDATE scrubs SET status = 'ended', finished_at = ?, message = ?
+             WHERE filesystem_id = ? AND origin = 'external' AND status = 'running'",
+            now(),
+            EXTERNAL_END,
+            fs_id
         )
-        .await
+        .execute(&self.pool)
+        .await?;
+        if ended.rows_affected() > 0 {
+            self.notify();
+        }
+        Ok(())
+    }
+
+    /// After the agent refused to start or resume a scrub because btrfs scrubs already: that scrub is followed, and
+    /// shown. `Ok` when it is the one asked for (Spindle's own, going on).
+    async fn found_running(self: &Arc<Self>, fs_id: i64, refusal: String) -> Result<(), String> {
+        let fs = self
+            .runtime()
+            .filesystems
+            .get(&fs_id)
+            .cloned()
+            .ok_or("the filesystem isn't present")?;
+        let state = self.agent.scrub_status(&fs.fsid).await?;
+        if !state.running && state.kernel.is_none() {
+            return Err(refusal);
+        }
+        match self.follow_found_scrub(fs_id, &fs, &state).await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(
+                "btrfs is already scrubbing this filesystem, started outside Spindle: it shows as running".to_owned(),
+            ),
+            Err(e) => Err(e.to_string()),
+        }
     }
 }
+
+/// What an external scrub's row says once it is over.
+const EXTERNAL_END: &str = "Run outside Spindle: `btrfs scrub status` says how it ended";
 
 /// Which of a filesystem's scrubs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -531,17 +625,35 @@ pub async fn latest_scrub(
     Ok(row)
 }
 
-/// The state of a scrub something else runs, from btrfs-progs' status file alone. btrfs-progs marks a device
-/// `finished` whenever its scrub returned, and `canceled` too when it returned an error (a cancel among them).
-fn external_status(file: &ScrubFile, now: i64) -> &'static str {
-    if file.canceled() {
-        "canceled"
-    } else if file.finished() {
-        "finished"
-    } else if now - file.updated < STALE {
-        "running"
-    } else {
-        "interrupted"
+/// How a scrub something else ran ended: only the kernel's progress was seen, so whether it read everything or was
+/// canceled isn't known (`ended`), unless Spindle canceled it.
+fn external_outcome(last: Option<&ScrubFile>, stop: Option<&'static str>) -> Outcome {
+    if stop.is_some() {
+        return Outcome {
+            status: "canceled",
+            paused_by: None,
+            level: Level::Notice,
+            text: "Scrub canceled".to_owned(),
+            note: None,
+        };
+    }
+    let errors = last.map_or_default(scrub_errors).0;
+    Outcome {
+        status: "ended",
+        paused_by: None,
+        level: if errors.uncorrectable_errors > 0 {
+            Level::Failing
+        } else if errors.total() > 0 {
+            Level::Warning
+        } else {
+            Level::Ok
+        },
+        text: if errors.total() == 0 {
+            "Scrub ended (outside Spindle): no errors seen".to_owned()
+        } else {
+            format!("Scrub ended (outside Spindle): {} errors", errors.total())
+        },
+        note: Some(EXTERNAL_END.to_owned()),
     }
 }
 
@@ -607,16 +719,16 @@ fn outcome(
             text: "Scrub canceled".to_owned(),
             note: None,
         }
-    } else if exited.is_none() && file.is_some() {
-        // The agent restarted: btrfs-progs canceled the scrub as it stopped. A scheduled scrub goes on in its
-        // hours, a manual one at once.
+    } else if exited.is_none() && file.is_some() && !canceled {
+        // Neither btrfs-progs nor the kernel scrubs on, and btrfs-progs didn't record an end: its process was
+        // killed (the host restarted, say). A scheduled scrub goes on in its hours, a manual one at once.
         resume = origin != "schedule";
         Outcome {
             status: "paused",
             paused_by: Some("schedule"),
             level: Level::Notice,
-            text: "Scrub stopped with the agent: it will be resumed".to_owned(),
-            note: Some("Stopped with the agent".to_owned()),
+            text: "Scrub stopped unfinished: it will be resumed".to_owned(),
+            note: Some("Stopped unfinished".to_owned()),
         }
     } else if let Some(message) = failure {
         Outcome {
@@ -767,14 +879,19 @@ mod tests {
         let (o, _) = outcome(Some(&stopped), Some(&failed()), Some("cancel"), "manual");
         assert_eq!(o.status, "canceled");
 
-        // The agent restarted: a scheduled scrub waits for its hours, a manual one goes on at once.
-        let (o, resume) = outcome(Some(&stopped), None, None, "schedule");
+        // btrfs-progs was killed before it recorded an end (the kernel scrubs no more either): a scheduled scrub
+        // waits for its hours, a manual one goes on at once.
+        let killed = file(false, false, 0);
+        let (o, resume) = outcome(Some(&killed), None, None, "schedule");
         assert_eq!(
             (o.status, o.paused_by, resume),
             ("paused", Some("schedule"), false)
         );
-        let (_, resume) = outcome(Some(&stopped), None, None, "manual");
+        let (_, resume) = outcome(Some(&killed), None, None, "manual");
         assert!(resume);
+        // Canceled by something else while the agent restarted.
+        let (o, resume) = outcome(Some(&stopped), None, None, "manual");
+        assert_eq!((o.status, resume), ("canceled", false));
 
         // Canceled by something else, or failed: btrfs-progs marks both canceled (and finished), `btrfs scrub`
         // tells them apart.
@@ -820,15 +937,10 @@ mod tests {
 
     #[test]
     fn scrubs_something_else_runs() {
-        // Updated at 2000.
-        assert_eq!(external_status(&file(true, false, 0), 2010), "finished");
-        assert_eq!(external_status(&file(true, true, 0), 2010), "canceled");
-        assert_eq!(external_status(&file(false, true, 0), 2010), "canceled");
-        assert_eq!(external_status(&file(false, false, 0), 2010), "running");
-        assert_eq!(
-            external_status(&file(false, false, 0), 2000 + STALE),
-            "interrupted"
-        );
+        assert_eq!(external_outcome(None, None).status, "ended");
+        assert_eq!(external_outcome(None, Some("user")).status, "canceled");
+        let seen = file(false, false, 2);
+        assert_eq!(external_outcome(Some(&seen), None).level, Level::Warning);
     }
 
     #[tokio::test]

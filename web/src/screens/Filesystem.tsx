@@ -58,7 +58,14 @@ const STATUSES: Record<string, { icon: typeof IconX; tone: Tone }> = {
   finished: { icon: IconCircleCheck, tone: 'ok' },
   canceled: { icon: IconPlayerStop, tone: 'muted' },
   interrupted: { icon: IconPlayerStop, tone: 'warning' },
+  // Run outside Spindle: whether it read everything isn't known.
+  ended: { icon: IconPlayerStop, tone: 'muted' },
   failed: { icon: IconX, tone: 'failing' },
+}
+
+/** Over, and maybe before it read everything: how much it read is said with its status. */
+function endedEarly(status: string) {
+  return ['failed', 'canceled', 'interrupted', 'ended'].includes(status)
 }
 
 /** A scrub on a phone: when it started and how it ended on the top line; what it read, how long it took and who
@@ -66,7 +73,7 @@ const STATUSES: Record<string, { icon: typeof IconX; tone: Tone }> = {
 function ScrubRow({ s, now }: { s: Scrub; now: number }) {
   const { icon: Icon, tone } = STATUSES[s.status] ?? { icon: IconPlayerStop, tone: 'muted' }
   const errors = errorText(s.errors)
-  const early = s.status === 'failed' || s.status === 'canceled' || s.status === 'interrupted'
+  const early = endedEarly(s.status)
   return (
     <Row
       icon={<Icon size={16} stroke={2} aria-hidden />}
@@ -115,8 +122,7 @@ function Scrubs({ scrubs, now }: { scrubs: Scrub[]; now: number }) {
             <td>{dateTime(s.startedAt)}</td>
             <td>
               {s.status}
-              {(s.status === 'failed' || s.status === 'canceled' || s.status === 'interrupted') &&
-                `, ${scrubRead(s)}`}
+              {endedEarly(s.status) && `, ${scrubRead(s)}`}
             </td>
             <td data-num>{bytes(s.bytesDone)}</td>
             <td>{duration(s, now)}</td>
