@@ -92,8 +92,23 @@
     padding: 10px 12px;
   }
 
-  /* Thumb-sized on a phone. */
+  /* Thumb-sized icons on a phone, so the title keeps the width; the words stay for screen readers. */
   .actions :global(.mantine-Button-root) {
     --button-height: 44px;
+    width: 44px;
+    padding: 0;
+  }
+
+  .actions :global(.mantine-Button-section) {
+    margin: 0;
+  }
+
+  .actions :global(.mantine-Button-label) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
