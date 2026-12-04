@@ -1,6 +1,6 @@
 name: Publish
 
-# Builds the static binaries and the agent's Arch package once, then: pushes the server's container image to ghcr.io,
+# Builds the binaries and the agent's Arch package once, then: pushes the server's container image to ghcr.io,
 # and signs and uploads the release files. Runs when a release is published (images `X.Y.Z`, `X.Y` and `latest`), and
 # for the `latest` pre-release when the Latest workflow calls it (images `main` and `sha-<commit>`). Run by hand, it
 # publishes a release's tag again.
@@ -54,7 +54,7 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: musl-${{ hashFiles('mise.toml') }}
+          key: zig-${{ hashFiles('mise.toml') }}
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           install_args: node
@@ -65,7 +65,7 @@ jobs:
       # Backblaze's drive statistics, which the server compiles in: downloaded and verified by the Dockerfile's stage
       # (checking the ML-DSA signature takes OpenSSL 3.5, newer than the runner's).
       - run: docker build --target drive-stats --output type=local,dest=crates/spindle-drive-stats/data .
-      - name: Build the static binaries and the agent's package
+      - name: Build the binaries and the agent's package
         env:
           SPINDLE_VERSION_SUFFIX: ${{ inputs.version-suffix }}
         run: |

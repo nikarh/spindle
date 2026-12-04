@@ -77,7 +77,7 @@ varlinkctl call /run/spindle/agent.sock io.spindle.Agent.Inventory '{}'
 The agent needs `smartctl` (smartmontools 7.0 or later) and, for scrubs, `btrfs` (btrfs-progs).
 
 Every [release](https://github.com/nikarh/spindle/releases) has the agent for x86_64 Linux: an Arch Linux package
-and a static binary (no dependencies). The `latest` pre-release has the newest build of `main`. `SHA256SUMS.asc`
+and a binary (glibc 2.35 or later: Debian 12, Ubuntu 22.04 and newer). The `latest` pre-release has the newest build of `main`. `SHA256SUMS.asc`
 signs the checksums of the files:
 
 ```sh
@@ -99,7 +99,7 @@ pacman -U spindle-agent-x86_64.pkg.tar.zst
 systemctl enable --now spindle-agent
 ```
 
-Elsewhere, install the static binary (`spindle-agent-x86_64`) as `/usr/bin/spindle-agent`, then install the
+Elsewhere, install the binary (`spindle-agent-x86_64`) as `/usr/bin/spindle-agent`, then install the
 files from `dist/`:
 
 | From | To |
@@ -251,7 +251,7 @@ and it shows as missing until it is found. Forget a disk that is gone from its p
 - `mise run dev`: the agent on fixtures (fake `smartctl` and `btrfs`, a made-up sysfs in `dev/`, no root and no real
   disks), the server, and the UI on http://localhost:5173.
 - `mise run check`: formatting, lints, tests, cargo-deny, and that generated files are current.
-- `mise run package`: the static binaries of the agent and the server, and the agent's Arch package, in `out/`.
+- `mise run package`: the binaries of the agent (glibc 2.35 or later) and the server (static, musl), and the agent's Arch package, in `out/`.
 - `mise run docker`: the server's image.
 - `mise run metadata`: regenerates the attribute metadata from Scrutiny's source.
 - `mise run drive-stats`: Backblaze's drive statistics (below). The tasks that build run it first.

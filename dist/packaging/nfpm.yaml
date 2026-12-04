@@ -12,6 +12,7 @@ license: MIT OR Apache-2.0
 overrides:
   archlinux:
     depends:
+      - glibc
       - smartmontools
     suggests:
       - btrfs-progs

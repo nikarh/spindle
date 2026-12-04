@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
 
-  # That the static binaries and the agent's Arch package build, and the unit is valid. Publish builds them again for
+  # That the binaries and the agent's Arch package build, and the unit is valid. Publish builds them again for
   # the latest pre-release and releases, with the image.
   package:
     name: package
@@ -60,7 +60,7 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: musl-${{ hashFiles('mise.toml') }}
+          key: zig-${{ hashFiles('mise.toml') }}
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           install_args: node
