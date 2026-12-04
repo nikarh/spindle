@@ -1,0 +1,66 @@
+# Releasing
+
+## How a release happens
+
+1. Run the **Create a release PR** workflow (Actions → Create a release PR → patch / minor / major). It bumps the
+   workspace version in `Cargo.toml`, regenerates `CHANGELOG.md` with git-cliff from the conventional commits, and
+   opens a pull request titled `Release vX.Y.Z` with the release notes as its body.
+2. Review and merge it. The **Release** workflow tags the merge commit and creates the GitHub release with the notes.
+3. The **Publish** workflow builds the static x86_64 binaries (musl, the frontend embedded in the server) and the
+   agent's Arch Linux package, wraps the server in the `FROM scratch` image, checks the image runs read-only without
+   capabilities as an arbitrary user, pushes it to `ghcr.io/nikarh/spindle` as `X.Y.Z`, `X.Y` and `latest`, writes
+   `SHA256SUMS` and its GPG signature, and uploads everything to the release.
+
+Every push to `main` also updates the `latest` pre-release (the **Latest** workflow): the tag moves to the new
+commit, the notes list the unreleased changes, and Publish uploads the same files, signed the same way, with the
+version marked as a build of main (`0.1.1-dev+abc1234`, from `SPINDLE_VERSION_SUFFIX`), and pushes the image as `main`
+and `sha-<commit>`. The pre-release is never marked as GitHub's latest release, so `releases/latest` keeps pointing at
+the newest `vX.Y.Z`.
+
+Asset names never change, so `https://github.com/nikarh/spindle/releases/latest/download/<name>` always points at the
+newest file:
+
+| Asset | Contents |
+| --- | --- |
+| `spindle-agent-x86_64` | The agent, a static binary |
+| `spindle-agent-x86_64.pkg.tar.zst` | The agent's Arch Linux package (binary, systemd unit, sysusers and tmpfiles entries) |
+| `spindle-x86_64` | The server, a static binary with the UI embedded (the image holds the same binary) |
+| `NOTICE.md` | Where the server's compiled-in Backblaze drive statistics come from, and Backblaze's conditions |
+| `SHA256SUMS`, `SHA256SUMS.asc` | Checksums of all of the above and their detached GPG signature |
+
+Dependabot's pull requests are merged by the **Auto-merge** workflow once every required check is green. The
+**Drive statistics** workflow opens a pull request (as the release bot) when drive-failure-stats publishes newer data.
+
+## One-time setup
+
+### Release bot and the `release` environment
+
+The release workflows act as a GitHub App (`nikarh-release-bot`), like the other nikarh repositories: the app needs
+*Contents* and *Pull requests* read & write, and to be installed on the repository. The `release` environment
+(Settings → Environments) only allows the `main` and `release` branches and `v*` tags, and holds these secrets:
+
+| Secret | Value |
+| --- | --- |
+| `APP_CLIENT_ID` | The app's client ID (`Iv…`, on the app's settings page) |
+| `APP_PRIVATE_KEY` | A private key of the app (PEM) |
+| `GPG_PRIVATE_KEY` | ASCII armored private key that signs `SHA256SUMS` |
+| `GPG_PASSPHRASE` | Its passphrase |
+
+```sh
+gh secret set APP_CLIENT_ID --env release --repo nikarh/spindle --body <client id>
+gh secret set APP_PRIVATE_KEY --env release --repo nikarh/spindle < release-bot.private-key.pem
+```
+
+### GPG signing key
+
+"spindle releases" (`AC3465A6311E0030370FDD3417E22569E25C15F0`, ed25519, until 2029-12-03) is in the maintainer's GPG
+keyring, its passphrase in the desktop keyring (`secret-tool lookup service spindle-release-gpg`). The public key is
+[`signing-key.asc`](signing-key.asc). To set the secrets again:
+
+```sh
+secret-tool lookup service spindle-release-gpg | gh secret set GPG_PASSPHRASE --env release --repo nikarh/spindle
+secret-tool lookup service spindle-release-gpg \
+  | gpg --batch --pinentry-mode loopback --passphrase-fd 0 --armor \
+    --export-secret-keys AC3465A6311E0030370FDD3417E22569E25C15F0 \
+  | gh secret set GPG_PRIVATE_KEY --env release --repo nikarh/spindle
+```
