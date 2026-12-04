@@ -191,7 +191,9 @@ function Attributes({
                 {a.thresh ?? '—'}
                 {a.whenFailed !== null && ` (failed ${a.whenFailed})`}
               </td>
-              <td className="mono">{a.rawString ?? (a.raw === null ? '—' : String(a.raw))}</td>
+              <td className={cx(classes.attrRaw, 'mono')}>
+                {a.rawString ?? (a.raw === null ? '—' : String(a.raw))}
+              </td>
               {detail.backblaze !== null && (
                 <td data-num title={attributeNote(detail, a)?.long}>
                   {attributeNote(detail, a)?.short ?? '—'}

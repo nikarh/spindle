@@ -191,6 +191,18 @@ a.card:hover {
   text-decoration: underline;
 }
 
+/* The attributes table fits the page: a long name and a long raw value wrap rather than widen it. */
+table td.attrName {
+  white-space: normal;
+  min-width: 160px;
+}
+
+table td.attrRaw {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 8ch;
+}
+
 .attrName .attrKey {
   display: block;
 }
