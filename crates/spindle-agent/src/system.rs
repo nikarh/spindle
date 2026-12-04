@@ -84,6 +84,7 @@ impl Paths {
                     rotational: read_int(&dir.join("queue/rotational")) == Some(1),
                     sectors: bytes / logical_block_size.max(1),
                     logical_block_size,
+                    wwn: read_trimmed(&dir.join("device/wwid")).and_then(|w| wwn(&w)),
                     name,
                 }
             })
@@ -316,6 +317,15 @@ fn mounts(mountinfo: &str) -> Vec<Mount> {
         .collect()
 }
 
+/// The WWN of a SCSI or ATA disk's `wwid` (`naa.5000c500a1b2c3d4`), the way smartctl's identity has it
+/// (`wwn-0x5000c500a1b2c3d4`). The kernel keeps it from when the disk was attached: reading it doesn't touch the
+/// disk. Other kinds of `wwid` (`t10.`, `eui.`) aren't a WWN.
+fn wwn(wwid: &str) -> Option<String> {
+    let hex = wwid.strip_prefix("naa.")?;
+    (!hex.is_empty() && hex.chars().all(|c| c.is_ascii_hexdigit()))
+        .then(|| format!("wwn-0x{}", hex.to_ascii_lowercase()))
+}
+
 /// Mount points in mountinfo escape spaces and such as `\040`.
 fn unescape(s: &str) -> String {
     let mut out = Vec::with_capacity(s.len());
@@ -440,6 +450,17 @@ mod tests {
             }
         );
         assert!(!m[2].top);
+    }
+
+    #[test]
+    fn wwn_from_wwid() {
+        assert_eq!(
+            wwn("naa.5000C5000BADC0DE").as_deref(),
+            Some("wwn-0x5000c5000badc0de")
+        );
+        assert_eq!(wwn("t10.ATA     SomeDisk"), None);
+        assert_eq!(wwn("eui.0025388b91b2c3d4"), None);
+        assert_eq!(wwn("naa."), None);
     }
 
     #[test]

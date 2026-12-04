@@ -22,6 +22,9 @@ pub struct Disk {
     pub rotational: bool,
     pub sectors: i64,
     pub logical_block_size: i64,
+    /// Its WWN (`wwn-0x5000c500a1b2c3d4`), known without waking a sleeping disk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wwn: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

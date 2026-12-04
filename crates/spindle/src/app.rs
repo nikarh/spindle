@@ -155,23 +155,23 @@ impl App {
                 return;
             }
         };
-        let listed: BTreeMap<String, i64> = inventory
+        let listed: BTreeMap<String, (i64, Option<String>)> = inventory
             .disks
             .iter()
             .filter(|d| !self.config.smart.exclude.contains(&d.name))
-            .map(|d| (d.name.clone(), d.sectors))
+            .map(|d| (d.name.clone(), (d.sectors, d.wwn.clone())))
             .collect();
         self.runtime()
             .disks
             .retain(|name, _| listed.contains_key(name));
-        for (name, sectors) in &listed {
-            self.read_disk(name, *sectors).await;
+        for (name, (sectors, wwn)) in &listed {
+            self.read_disk(name, *sectors, wwn.as_deref()).await;
         }
         self.read_filesystems(inventory.filesystems).await;
         self.notify();
     }
 
-    async fn read_disk(&self, name: &str, sectors: i64) {
+    async fn read_disk(&self, name: &str, sectors: i64, wwn: Option<&str>) {
         let ts = now();
         let result = self
             .agent
@@ -179,7 +179,17 @@ impl App {
             .await
             .map_err(String::from)
             .and_then(|output| smart::parse(&output));
-        let known = self.runtime().disks.get(name).and_then(|d| d.id);
+        let mut known = self.runtime().disks.get(name).and_then(|d| d.id);
+        if known.is_none()
+            && let Some(wwn) = wwn
+        {
+            // Asleep since the server started, so not read yet: the WWN the kernel knows says which disk it is.
+            known = sqlx::query_scalar!(r#"SELECT id AS "id!" FROM devices WHERE ident = ?"#, wwn)
+                .fetch_optional(&self.pool)
+                .await
+                .ok()
+                .flatten();
+        }
         let report = match result {
             Ok(report) if report.state == State::Ok && !report.ident.is_empty() => report,
             Ok(report) => {

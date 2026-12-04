@@ -9,7 +9,10 @@ type Disk (
   rotational: bool,
   # Logical sectors, and their size in bytes.
   sectors: int,
-  logical_block_size: int
+  logical_block_size: int,
+  # Its WWN (`wwn-0x5000c500a1b2c3d4`), from what the kernel read when the disk was attached: known without waking
+  # a sleeping disk.
+  wwn: ?string
 )
 
 # A device of a btrfs filesystem, with its error counters (devinfo/<devid>/error_stats).
