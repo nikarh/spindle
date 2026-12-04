@@ -1,0 +1,129 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE scrubs SET status = 'ended', finished_at = ?, message = ?\n               WHERE filesystem_id = ? AND origin = 'external' AND status = 'running'\n               RETURNING 'running' AS \"status!: String\", started_at, bytes_done, bytes_total, read_errors,\n                         csum_errors, verify_errors, super_errors, uncorrectable_errors, corrected_errors",
+  "describe": {
+    "columns": [
+      {
+        "name": "status!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "started_at",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "name": "bytes_done",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "bytes_done"
+          }
+        }
+      },
+      {
+        "name": "bytes_total",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "bytes_total"
+          }
+        }
+      },
+      {
+        "name": "read_errors",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "read_errors"
+          }
+        }
+      },
+      {
+        "name": "csum_errors",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "csum_errors"
+          }
+        }
+      },
+      {
+        "name": "verify_errors",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "verify_errors"
+          }
+        }
+      },
+      {
+        "name": "super_errors",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "super_errors"
+          }
+        }
+      },
+      {
+        "name": "uncorrectable_errors",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "uncorrectable_errors"
+          }
+        }
+      },
+      {
+        "name": "corrected_errors",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "corrected_errors"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1ac6963fd80941e42aa782e3fce98287ed1de95a6ac788c830251c089107cebc"
+}

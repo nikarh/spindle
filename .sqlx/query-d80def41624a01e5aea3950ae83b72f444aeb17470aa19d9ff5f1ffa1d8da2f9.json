@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO filesystems (id, fsid, label, first_seen, last_seen) VALUES (1, 'x', 'archive', 0, 0)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "d80def41624a01e5aea3950ae83b72f444aeb17470aa19d9ff5f1ffa1d8da2f9"
+}

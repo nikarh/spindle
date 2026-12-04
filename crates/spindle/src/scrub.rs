@@ -15,9 +15,24 @@ use crate::api::ScrubErrors;
 use crate::app::{App, Watched};
 use crate::db::{self, now};
 use crate::health::Level;
+use crate::notify::{self, Phase};
 
 /// How often a running scrub's progress is read.
 const SCRUB_POLL: Duration = Duration::from_secs(15);
+
+/// What a scrub's row says, for its notification.
+struct ScrubRow {
+    status: String,
+    started_at: i64,
+    bytes_done: i64,
+    bytes_total: i64,
+    read_errors: i64,
+    csum_errors: i64,
+    verify_errors: i64,
+    super_errors: i64,
+    uncorrectable_errors: i64,
+    corrected_errors: i64,
+}
 
 /// How a scrub ended, for its row and its event.
 struct Outcome {
@@ -127,6 +142,18 @@ impl App {
             )
             .execute(&self.pool)
             .await;
+            let fs = self.filesystem_title(fs_id).await;
+            self.notifier
+                .send(&notify::scrub_finished(&notify::ScrubEnd {
+                    fs: &fs,
+                    filesystem_id: fs_id,
+                    status: "failed",
+                    secs: None,
+                    bytes_done: 0,
+                    bytes_total: used,
+                    errors: &ScrubErrors::default(),
+                    note: Some(&message),
+                }));
             self.notify();
             return Err(message);
         }
@@ -156,6 +183,9 @@ impl App {
         )
         .await;
         tracing::info!(%fsid, origin, "Scrub started");
+        let fs = self.filesystem_title(fs_id).await;
+        self.notifier
+            .send(&notify::scrub_started(&fs, fs_id, origin, used));
         self.spawn_watch(fs_id, id, fsid, origin.to_owned(), Some(ts));
         self.notify();
         Ok(())
@@ -180,6 +210,7 @@ impl App {
             // by the agent (busy: btrfs is scrubbing already, or the agent stops), it stays paused.
             if let CallError::Refused(refusal @ AgentError::Failed { .. }) = &e {
                 let message = refusal.to_string();
+                let before = self.scrub_row(scrub_id).await;
                 let _ = sqlx::query!(
                     "UPDATE scrubs SET status = 'interrupted', paused_by = NULL, finished_at = ?, message = ?
                      WHERE id = ?",
@@ -189,6 +220,8 @@ impl App {
                 )
                 .execute(&self.pool)
                 .await;
+                self.notify_end(fs_id, before, "interrupted", None, Some(&message))
+                    .await;
                 self.notify();
             }
             return Err(e.into());
@@ -252,6 +285,7 @@ impl App {
         }
         if let Some((scrub_id, _, _)) = self.paused_scrub(fs_id).await {
             let ts = now();
+            let before = self.scrub_row(scrub_id).await;
             let _ = sqlx::query!(
                 "UPDATE scrubs SET status = 'canceled', paused_by = NULL, finished_at = ? WHERE id = ?",
                 ts,
@@ -269,6 +303,7 @@ impl App {
                 "Scrub canceled",
             )
             .await;
+            self.notify_end(fs_id, before, "canceled", None, None).await;
             self.notify();
             return Ok(());
         }
@@ -420,6 +455,7 @@ impl App {
         let (errors, per_device) = file.map_or_default(scrub_errors);
         let bytes_done = file.map_or_default(ScrubFile::bytes_done);
         let finished_at = (outcome.status != "paused").then_some(ts);
+        let before = self.scrub_row(scrub_id).await;
         let _ = update_scrub(
             &self.pool,
             scrub_id,
@@ -448,6 +484,82 @@ impl App {
             &outcome.text,
         )
         .await;
+        let read = (bytes_done > 0).then_some(bytes_done);
+        let note = if outcome.status == "ended" {
+            Some("Run outside Spindle: whether it read everything isn't known.")
+        } else {
+            outcome.note.as_deref()
+        };
+        self.notify_end(fs_id, before, outcome.status, Some((read, &errors)), note)
+            .await;
+    }
+
+    /// A scrub's row as it is, before it changes: its status, start and bytes.
+    async fn scrub_row(&self, scrub_id: i64) -> Option<ScrubRow> {
+        sqlx::query_as!(
+            ScrubRow,
+            r#"SELECT status, started_at, bytes_done, bytes_total, read_errors, csum_errors, verify_errors,
+                      super_errors, uncorrectable_errors, corrected_errors
+               FROM scrubs WHERE id = ?"#,
+            scrub_id
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten()
+    }
+
+    /// Notifies that a scrub is over, if this is its end ([`notify::scrub_change`]): `before` is its row before,
+    /// `found` what it read and found when that is known now, else the row's.
+    async fn notify_end(
+        &self,
+        fs_id: i64,
+        before: Option<ScrubRow>,
+        status: &str,
+        found: Option<(Option<i64>, &ScrubErrors)>,
+        note: Option<&str>,
+    ) {
+        let Some(before) = before else { return };
+        if notify::scrub_change(Some(&before.status), status) != Some(Phase::Finish) {
+            return;
+        }
+        let stored = ScrubErrors {
+            read_errors: before.read_errors,
+            csum_errors: before.csum_errors,
+            verify_errors: before.verify_errors,
+            super_errors: before.super_errors,
+            uncorrectable_errors: before.uncorrectable_errors,
+            corrected_errors: before.corrected_errors,
+        };
+        let (bytes_done, errors) = match found {
+            Some((read, errors)) => (read.unwrap_or(before.bytes_done), errors),
+            None => (before.bytes_done, &stored),
+        };
+        let fs = self.filesystem_title(fs_id).await;
+        self.notifier
+            .send(&notify::scrub_finished(&notify::ScrubEnd {
+                fs: &fs,
+                filesystem_id: fs_id,
+                status,
+                secs: Some(now() - before.started_at),
+                bytes_done,
+                bytes_total: before.bytes_total,
+                errors,
+                note,
+            }));
+    }
+
+    /// A filesystem as notifications name it: its label, else its fsid.
+    async fn filesystem_title(&self, fs_id: i64) -> String {
+        sqlx::query!("SELECT label, fsid FROM filesystems WHERE id = ?", fs_id)
+            .fetch_optional(&self.pool)
+            .await
+            .ok()
+            .flatten()
+            .map_or_else(
+                || "a filesystem".to_owned(),
+                |r| notify::filesystem_name(&r.label, &r.fsid),
+            )
     }
 
     /// A scrub the kernel runs that Spindle doesn't follow, found with every reading of the filesystems.
@@ -539,6 +651,9 @@ impl App {
                 "Scrub started outside Spindle",
             )
             .await?;
+            let name = notify::filesystem_name(&fs.label, &fs.fsid);
+            self.notifier
+                .send(&notify::scrub_started(&name, fs_id, "external", used));
             id
         };
         self.spawn_watch(fs_id, id, fs.fsid.clone(), "external".to_owned(), None);
@@ -548,16 +663,24 @@ impl App {
 
     /// Scrubs something else ran that were running when Spindle stopped, and ended meanwhile.
     async fn end_lost_external_scrubs(&self, fs_id: i64) -> Result<(), sqlx::Error> {
-        let ended = sqlx::query!(
-            "UPDATE scrubs SET status = 'ended', finished_at = ?, message = ?
-             WHERE filesystem_id = ? AND origin = 'external' AND status = 'running'",
+        let ended = sqlx::query_as!(
+            ScrubRow,
+            r#"UPDATE scrubs SET status = 'ended', finished_at = ?, message = ?
+               WHERE filesystem_id = ? AND origin = 'external' AND status = 'running'
+               RETURNING 'running' AS "status!: String", started_at, bytes_done, bytes_total, read_errors,
+                         csum_errors, verify_errors, super_errors, uncorrectable_errors, corrected_errors"#,
             now(),
             EXTERNAL_END,
             fs_id
         )
-        .execute(&self.pool)
+        .fetch_all(&self.pool)
         .await?;
-        if ended.rows_affected() > 0 {
+        let any = !ended.is_empty();
+        for row in ended {
+            self.notify_end(fs_id, Some(row), "ended", None, Some(EXTERNAL_END))
+                .await;
+        }
+        if any {
             self.notify();
         }
         Ok(())
@@ -1057,6 +1180,69 @@ mod tests {
         assert_eq!(external_outcome(None, Some("user")).status, "canceled");
         let seen = file(false, false, 2);
         assert_eq!(external_outcome(Some(&seen), None).level, Level::Warning);
+    }
+
+    #[tokio::test]
+    async fn a_scrub_is_notified_once_when_it_ends() {
+        use crate::app::notify_tests::{app, drain, pool};
+
+        let pool = pool("notify-scrubs").await;
+        sqlx::query!(
+            "INSERT INTO filesystems (id, fsid, label, first_seen, last_seen) VALUES (1, 'x', 'archive', 0, 0)"
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let started = now() - 3600;
+        for (id, origin) in [(1, "schedule"), (2, "external"), (3, "external")] {
+            sqlx::query!(
+                "INSERT INTO scrubs (id, filesystem_id, origin, started_at, status, bytes_total)
+                 VALUES (?, 1, ?, ?, 'running', 1000000000000)",
+                id,
+                origin,
+                started
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let (app, mut messages) = app(&pool);
+        let done = file(true, false, 0);
+        let finished = || outcome(Some(&done), None, None, "schedule").0;
+
+        // Paused at the end of its hours: not an end.
+        let paused = outcome(
+            Some(&file(false, true, 0)),
+            None,
+            Some("schedule"),
+            "schedule",
+        )
+        .0;
+        app.end_scrub(1, 1, Some(&done), paused).await;
+        assert_eq!(drain(&mut messages), []);
+        // Resumed (or taken up again after a restart), then finished: once, however often its end is seen.
+        sqlx::query!("UPDATE scrubs SET status = 'running' WHERE id = 1")
+            .execute(&pool)
+            .await
+            .unwrap();
+        app.end_scrub(1, 1, Some(&done), finished()).await;
+        app.end_scrub(1, 1, Some(&done), finished()).await;
+        let sent = drain(&mut messages);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].title, "Scrub of archive finished: no errors");
+        assert!(sent[0].message.starts_with("Read 100 B in 1 h"));
+
+        // A scrub something else ran ended while Spindle wasn't looking: once, also after a restart.
+        app.end_scrub(1, 3, None, external_outcome(None, None))
+            .await;
+        app.end_lost_external_scrubs(1).await.unwrap();
+        let (app, mut more) = crate::app::notify_tests::app(&pool);
+        app.end_lost_external_scrubs(1).await.unwrap();
+        let sent = drain(&mut messages);
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0].title, "Scrub of archive ended");
+        assert_eq!(sent[1].title, "Scrub of archive ended");
+        assert_eq!(drain(&mut more), []);
     }
 
     #[tokio::test]

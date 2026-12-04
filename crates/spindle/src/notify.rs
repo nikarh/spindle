@@ -15,6 +15,7 @@ use tokio::sync::mpsc;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls;
 
+use crate::api::ScrubErrors;
 use crate::config::{self, Phases, Priority};
 
 /// Messages waiting to be sent; more are dropped.
@@ -586,6 +587,116 @@ pub fn test_finished(end: &TestEnd) -> Notification {
     }
 }
 
+/// Whether a scrub's change of status (its row's, `None` before it existed) is notified: a new scrub that runs
+/// starts, and one running or paused that is over for good finishes. Nothing else is: a scrub taken up again (paused,
+/// or taken for ended, and running again), one paused, or one that was over already.
+pub fn scrub_change(before: Option<&str>, after: &str) -> Option<Phase> {
+    let over = |s: &str| {
+        matches!(
+            s,
+            "finished" | "canceled" | "failed" | "interrupted" | "ended"
+        )
+    };
+    match (before, after) {
+        (None, "running") => Some(Phase::Start),
+        (None, s) if over(s) => Some(Phase::Finish),
+        (Some("running" | "paused"), s) if over(s) => Some(Phase::Finish),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Start,
+    Finish,
+}
+
+/// A scrub that started: `bytes`, what the filesystem holds.
+pub fn scrub_started(fs: &str, filesystem_id: i64, origin: &str, bytes: i64) -> Notification {
+    let message = if bytes > 0 {
+        format!("{}, {} to read.", started_by(origin), self::bytes(bytes))
+    } else {
+        format!("{}.", started_by(origin))
+    };
+    Notification {
+        kind: Kind::ScrubStarted,
+        problem: false,
+        title: format!("Scrub of {fs} started"),
+        message,
+        tag: "arrow_forward",
+        target: Target::Filesystem(filesystem_id),
+    }
+}
+
+/// How a scrub ended.
+pub struct ScrubEnd<'a> {
+    pub fs: &'a str,
+    pub filesystem_id: i64,
+    /// `finished`, `canceled`, `failed`, `interrupted`, or `ended` (run outside Spindle, how isn't known).
+    pub status: &'a str,
+    pub secs: Option<i64>,
+    pub bytes_done: i64,
+    pub bytes_total: i64,
+    pub errors: &'a ScrubErrors,
+    /// Why it failed.
+    pub note: Option<&'a str>,
+}
+
+/// A scrub that ended. One that found errors, failed or was interrupted is a problem.
+pub fn scrub_finished(end: &ScrubEnd) -> Notification {
+    let e = end.errors;
+    let found = e.total() > 0;
+    let (what, tag, problem) = match end.status {
+        _ if found && matches!(end.status, "finished" | "ended") => {
+            (format!("found {} errors", e.total()), "warning", true)
+        }
+        "finished" => ("finished: no errors".to_owned(), "white_check_mark", false),
+        "canceled" => ("canceled".to_owned(), "stop_button", false),
+        "ended" => ("ended".to_owned(), "white_check_mark", false),
+        status => (status.to_owned(), "x", true),
+    };
+    let mut lines = Vec::new();
+    let mut read = match (end.bytes_done, end.bytes_total) {
+        (0, _) => String::new(),
+        (done, total) if total > done && end.status != "finished" => {
+            format!("Read {} of {}", bytes(done), bytes(total))
+        }
+        (done, _) => format!("Read {}", bytes(done)),
+    };
+    if let Some(secs) = end.secs {
+        read = if read.is_empty() {
+            format!("After {}", duration(secs))
+        } else {
+            format!("{read} in {}", duration(secs))
+        };
+    }
+    if !read.is_empty() {
+        lines.push(format!("{read}."));
+    }
+    if found {
+        lines.push(format!(
+            "{} checksum, {} read, {} verify, {} super errors; {} corrected, {} uncorrectable.",
+            e.csum_errors,
+            e.read_errors,
+            e.verify_errors,
+            e.super_errors,
+            e.corrected_errors,
+            e.uncorrectable_errors
+        ));
+    }
+    if let Some(note) = end.note.map(str::trim).filter(|n| !n.is_empty()) {
+        lines.push(note.to_owned());
+    }
+    Notification {
+        kind: Kind::ScrubFinished,
+        problem,
+        title: format!("Scrub of {} {what}", end.fs),
+        message: lines.join("\n"),
+        tag,
+        target: Target::Filesystem(end.filesystem_id),
+    }
+}
+
 /// A disk as messages name it: `ST4000VN008-2DR166 (sda)`.
 pub fn disk_name(model: &str, name: &str) -> String {
     match (model.trim(), name.trim()) {
@@ -825,6 +936,95 @@ pub mod tests {
             "MODEL (sda): Long test slice stopped for today"
         );
         assert_eq!(stopped.message, "after 1 h.");
+    }
+
+    #[test]
+    fn which_scrub_changes_are_notified() {
+        // New: started, or found running.
+        assert_eq!(scrub_change(None, "running"), Some(Phase::Start));
+        // Failed at once.
+        assert_eq!(scrub_change(None, "failed"), Some(Phase::Finish));
+        // Over for good.
+        for status in ["finished", "canceled", "failed", "interrupted", "ended"] {
+            assert_eq!(scrub_change(Some("running"), status), Some(Phase::Finish));
+        }
+        assert_eq!(
+            scrub_change(Some("paused"), "canceled"),
+            Some(Phase::Finish)
+        );
+        assert_eq!(
+            scrub_change(Some("paused"), "interrupted"),
+            Some(Phase::Finish)
+        );
+        // Paused at the end of its hours (or stopped unfinished, to be resumed), resumed, taken up again after a
+        // restart, or over already: nothing.
+        assert_eq!(scrub_change(Some("running"), "paused"), None);
+        assert_eq!(scrub_change(Some("paused"), "running"), None);
+        assert_eq!(scrub_change(Some("running"), "running"), None);
+        assert_eq!(scrub_change(Some("failed"), "running"), None);
+        assert_eq!(scrub_change(Some("finished"), "finished"), None);
+        assert_eq!(scrub_change(Some("canceled"), "canceled"), None);
+    }
+
+    #[test]
+    fn scrub_messages() {
+        let started = scrub_started("archive", 2, "schedule", 1_500_000_000_000);
+        assert_eq!(started.title, "Scrub of archive started");
+        assert_eq!(started.message, "Started by the schedule, 1.5 TB to read.");
+        assert_eq!(started.target, Target::Filesystem(2));
+        let none = ScrubErrors::default();
+        let end = ScrubEnd {
+            fs: "archive",
+            filesystem_id: 2,
+            status: "finished",
+            secs: Some(3 * 3600 + 20 * 60),
+            bytes_done: 1_500_000_000_000,
+            bytes_total: 1_500_000_000_000,
+            errors: &none,
+            note: None,
+        };
+        let ok = scrub_finished(&end);
+        assert_eq!(ok.title, "Scrub of archive finished: no errors");
+        assert_eq!(ok.message, "Read 1.5 TB in 3 h 20 min.");
+        assert!(!ok.problem);
+        let errors = ScrubErrors {
+            csum_errors: 3,
+            read_errors: 2,
+            corrected_errors: 4,
+            uncorrectable_errors: 1,
+            ..ScrubErrors::default()
+        };
+        let bad = scrub_finished(&ScrubEnd {
+            errors: &errors,
+            ..end
+        });
+        assert_eq!(bad.title, "Scrub of archive found 5 errors");
+        assert_eq!(
+            bad.message,
+            "Read 1.5 TB in 3 h 20 min.\n3 checksum, 2 read, 0 verify, 0 super errors; 4 corrected, 1 uncorrectable."
+        );
+        assert!(bad.problem);
+        let canceled = scrub_finished(&ScrubEnd {
+            status: "canceled",
+            bytes_done: 500_000_000_000,
+            ..end
+        });
+        assert_eq!(canceled.title, "Scrub of archive canceled");
+        assert_eq!(canceled.message, "Read 500 GB of 1.5 TB in 3 h 20 min.");
+        assert!(!canceled.problem);
+        let failed = scrub_finished(&ScrubEnd {
+            status: "failed",
+            bytes_done: 0,
+            secs: Some(2),
+            note: Some("ERROR: scrubbing failed: Read-only file system"),
+            ..end
+        });
+        assert_eq!(failed.title, "Scrub of archive failed");
+        assert_eq!(
+            failed.message,
+            "After 2 s.\nERROR: scrubbing failed: Read-only file system"
+        );
+        assert!(failed.problem);
     }
 
     #[test]

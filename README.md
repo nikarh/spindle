@@ -268,9 +268,13 @@ Priorities are ntfy's: `min`, `low`, `default`, `high`, `max`, or 1 to 5.
 - **Self-tests** (`tests`): short and long tests and the slices of a long pass, when they start and when they end,
   with how they ended. A test started outside Spindle counts once Spindle sees it (one that ran between two
   readings, when it ended in the last two hours).
-- A test that fails is a problem: it is sent (at `error_priority`) while `errors` is on, whatever `tests` says.
+- **Scrubs** (`scrubs`): when a scrub starts and when it is over (finished with or without errors, canceled,
+  failed), with how long it took, what it read and the errors it found. A pause at the end of its hours, and the
+  resume, are neither. A scrub started outside Spindle counts once Spindle sees it.
+- A test that fails, and a scrub that finds errors or fails, are problems: they are sent (at `error_priority`)
+  while `errors` is on, whatever `tests` and `scrubs` say.
 
-A test Spindle takes up again after it or the agent restarted is the same one: it isn't notified again.
+A test or scrub Spindle takes up again after it or the agent restarted is the same one: it isn't notified again.
 Messages that can't be sent are tried again for a few minutes, then dropped; they never hold up the schedule.
 `spindle notify-test` sends a test message with the configuration (in the container: `docker compose exec spindle
 /spindle notify-test`).
