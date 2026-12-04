@@ -212,14 +212,20 @@ pub fn evaluate(input: &Input) -> Vec<Finding> {
                 detail: "The disk counts this attribute as failing now.".to_owned(),
                 since: None,
             }),
-            Some(_) => findings.push(Finding {
-                level: Level::Notice,
-                key: Some(key.clone()),
-                title: format!("{} was below the manufacturer's threshold once", meta.name),
-                detail: "The disk records that this attribute failed at some time in the past; it doesn't now."
-                    .to_owned(),
-                since: None,
-            }),
+            // History, not the disk's state now: acknowledged, it stays quiet until the disk records a new failure.
+            Some(_) => {
+                let since = failed_since(points);
+                if input.acknowledged.is_none_or(|ack| since > ack) {
+                    findings.push(Finding {
+                        level: Level::Notice,
+                        key: Some(key.clone()),
+                        title: format!("{} was below the manufacturer's threshold once", meta.name),
+                        detail: "The disk records that this attribute failed at some time in the past; it doesn't now."
+                            .to_owned(),
+                        since: Some(since),
+                    });
+                }
+            }
             None => {}
         }
         nvme(key, latest, input, &mut findings);
@@ -283,6 +289,21 @@ pub fn evaluate(input: &Input) -> Vec<Finding> {
     }
     findings.sort_by_key(|f| std::cmp::Reverse(f.level));
     findings
+}
+
+/// Since when an attribute has been recorded as failed in the past: the first reading of the latest run that says so.
+/// A reading that says it is failing now ends a run: what comes after is a new failure.
+fn failed_since(points: &[Point]) -> i64 {
+    points
+        .iter()
+        .rev()
+        .take_while(|p| {
+            p.when_failed
+                .as_deref()
+                .is_some_and(|w| !matches!(w, "now" | "FAILING_NOW"))
+        })
+        .last()
+        .map_or(0, |p| p.ts)
 }
 
 fn nvme(key: &str, latest: &Point, input: &Input, findings: &mut Vec<Finding>) {
@@ -460,5 +481,37 @@ mod tests {
             p.when_failed = Some("now".into());
         }
         assert_eq!(level(&evaluate(&i)), Level::Failing);
+    }
+
+    #[test]
+    fn an_acknowledged_past_failure_stays_quiet() {
+        let mut i = input("ata.190", &[(0, 30), (1, 31)], 5);
+        let history = i.history.get_mut("ata.190").unwrap();
+        history[1].when_failed = Some("past".into());
+        assert_eq!(level(&evaluate(&i)), Level::Notice);
+        // Acknowledged after the disk first recorded it: quiet.
+        i.acknowledged = Some(DAY + 1);
+        assert_eq!(level(&evaluate(&i)), Level::Ok);
+        // Acknowledged before: it still shows.
+        i.acknowledged = Some(DAY - 1);
+        assert_eq!(level(&evaluate(&i)), Level::Notice);
+        // Failing again after the acknowledgement, then past again: a new failure shows.
+        i.acknowledged = Some(DAY + 1);
+        let history = i.history.get_mut("ata.190").unwrap();
+        history.push(Point {
+            ts: 3 * DAY,
+            raw: Some(30),
+            value: Some(30),
+            when_failed: Some("now".into()),
+            raw_string: None,
+        });
+        history.push(Point {
+            ts: 4 * DAY,
+            raw: Some(30),
+            value: Some(60),
+            when_failed: Some("past".into()),
+            raw_string: None,
+        });
+        assert_eq!(level(&evaluate(&i)), Level::Notice);
     }
 }
