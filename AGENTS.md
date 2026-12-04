@@ -68,6 +68,10 @@ A workspace of four crates:
   its figures are shown (the panel's heading, the chart note, the attributes column); the source with its link, the
   data's last day and tag, the disclaimer and Backblaze's conditions are in the ⓘ next to the panel's heading
   (`BackblazeInfo`), not repeated under each figure. Never commit the JSON; a data update is a change of the lock.
+- On a phone a title keeps its width: nothing beside it (buttons, a value, a badge) may hold text that grows with the
+  data. A reason or note goes under the title, across the row or card; a row's value column is `fit-content(50%)`
+  and may wrap. Only a fixed short word (a status badge) stays `nowrap` there. Check every screen at 320–412 px
+  after a layout change, with long data as well as the fixtures.
 
 ## Development
 

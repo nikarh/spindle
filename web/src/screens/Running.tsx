@@ -35,18 +35,23 @@ function origin(job: Job): string {
   }
 }
 
-function ScrubActions({ job, jobs }: { job: Job; jobs: Job[] }) {
+/** What a paused job waits for before it can go on, if anything: said under it, across the card. */
+function waitsFor(job: Job, jobs: Job[]): string | null {
+  if (job.kind === 'pass') return overlap(jobs, [job.deviceId ?? 0])
+  if (job.kind === 'scrub' && job.pausedBy !== null)
+    return overlap(
+      jobs,
+      job.disks.map((d) => d.id),
+    )
+  return null
+}
+
+function ScrubActions({ job, blocked }: { job: Job; blocked: string | null }) {
   const id = job.filesystemId ?? 0
   const pause = useAction('scrub.pause', 'Scrub paused')
   const resume = useAction('scrub.resume', `Scrubbing ${job.subject} again`)
   const cancel = useAction('scrub.cancel', 'Scrub canceled')
   const paused = job.pausedBy !== null
-  const blocked = paused
-    ? overlap(
-        jobs,
-        job.disks.map((d) => d.id),
-      )
-    : null
   return (
     <>
       {paused ? (
@@ -98,37 +103,32 @@ function ScrubActions({ job, jobs }: { job: Job; jobs: Job[] }) {
         </p>
         {job.origin !== 'external' && !paused && <p>Pause keeps its place instead.</p>}
       </ConfirmButton>
-      {blocked !== null && <div className={classes.blocked}>Waits: {blocked}</div>}
     </>
   )
 }
 
 /** A long pass between its slices: going on now reads the rest of the disk in one test. */
-function PassActions({ job, jobs }: { job: Job; jobs: Job[] }) {
+function PassActions({ job, blocked }: { job: Job; blocked: string | null }) {
   const resume = useAction('device.passResume', `Long pass of ${job.subject} goes on`)
-  const blocked = overlap(jobs, [job.deviceId ?? 0])
   return (
-    <>
-      <Button
-        size="sm"
-        variant="light"
-        color="oxide"
-        leftSection={<IconPlayerPlay size={16} />}
-        loading={resume.isPending}
-        disabled={blocked !== null}
-        title={
-          blocked === null
-            ? 'Reads the rest of the disk now, in one self-test that runs past the hours'
-            : capitalize(blocked)
-        }
-        onClick={() => {
-          resume.mutate({ id: job.deviceId ?? 0 })
-        }}
-      >
-        Resume
-      </Button>
-      {blocked !== null && <div className={classes.blocked}>Waits: {blocked}</div>}
-    </>
+    <Button
+      size="sm"
+      variant="light"
+      color="oxide"
+      leftSection={<IconPlayerPlay size={16} />}
+      loading={resume.isPending}
+      disabled={blocked !== null}
+      title={
+        blocked === null
+          ? 'Reads the rest of the disk now, in one self-test that runs past the hours'
+          : capitalize(blocked)
+      }
+      onClick={() => {
+        resume.mutate({ id: job.deviceId ?? 0 })
+      }}
+    >
+      Resume
+    </Button>
   )
 }
 
@@ -167,6 +167,7 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
   const scrub = job.kind === 'scrub'
   const pass = job.kind === 'pass'
   const paused = job.pausedBy !== null
+  const blocked = waitsFor(job, jobs)
   const link = scrub ? filesystemHref(job.filesystemId ?? 0) : diskHref(job.deviceId ?? 0)
   const Icon = scrub ? IconRefreshDot : IconStethoscope
   let state: string
@@ -197,9 +198,9 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
       </div>
       <div className={classes.actions}>
         {scrub ? (
-          <ScrubActions job={job} jobs={jobs} />
+          <ScrubActions job={job} blocked={blocked} />
         ) : pass ? (
-          <PassActions job={job} jobs={jobs} />
+          <PassActions job={job} blocked={blocked} />
         ) : (
           <TestActions job={job} />
         )}
@@ -234,6 +235,7 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
             started {when(job.startedAt, now)} {origin(job)}
           </span>
         </div>
+        {blocked !== null && <div className={classes.blocked}>Waits: {blocked}</div>}
         {job.asleep && (
           <div className={classes.note}>
             <IconZzz size={14} aria-hidden /> The disk sleeps and isn&rsquo;t woken to be read

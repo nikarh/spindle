@@ -28,6 +28,7 @@ a.card:hover {
 
 .cardTop {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
@@ -36,6 +37,8 @@ a.card:hover {
 .cardTitle {
   display: flex;
   flex-direction: column;
+  /* At least this wide: what is beside it goes under it instead. */
+  flex: 1 1 10rem;
   min-width: 0;
   font-weight: 650;
   font-size: 15px;

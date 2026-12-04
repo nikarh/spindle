@@ -5,6 +5,7 @@
 
 .sectionHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
@@ -120,6 +121,7 @@
 
 .progressText {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px;
   font-size: 12px;
@@ -214,10 +216,11 @@
   box-shadow: inset 3px 0 0 var(--tone);
 }
 
-/* Icon, title and value on the top line; the lines under them span the row from the title on. */
+/* Icon, title and value on the top line; the lines under them span the row from the title on. The value takes no
+ * more than half the width, wrapping if it must: the title keeps the rest. */
 .rowLine {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) fit-content(50%) auto;
   align-items: center;
   gap: 2px 8px;
   min-height: 44px;
@@ -270,7 +273,7 @@ summary.rowLine::-webkit-details-marker {
   align-self: start;
   text-align: right;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  text-wrap: balance;
   color: var(--ink-dim);
 }
 

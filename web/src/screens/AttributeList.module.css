@@ -80,10 +80,11 @@
   box-shadow: inset 3px 0 0 var(--tone);
 }
 
-/* Name and value on one line, what it means under them; at least a thumb high. */
+/* Name and value on one line, what it means under them; at least a thumb high. The value takes no more than half
+ * the width, wrapping if it must. */
 .row summary {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) fit-content(50%) auto;
   align-items: center;
   gap: 2px 8px;
   min-height: 44px;
@@ -116,7 +117,7 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
-  white-space: nowrap;
+  text-wrap: balance;
 }
 
 .row[data-tone='ok'] .value,
