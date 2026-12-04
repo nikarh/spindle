@@ -1,0 +1,27 @@
+#!/bin/sh
+# The agent's user and the spindle group, the socket's directory, then as dh_installsystemd does it: enable the
+# service on the first install (unless the admin disabled it before), start it, and restart it on upgrades (the
+# server resumes a scrub that was running). It only answers on its socket: nothing runs until the server asks.
+set -e
+
+case "$1" in
+  configure | abort-upgrade | abort-deconfigure | abort-remove)
+    systemd-sysusers spindle-agent.conf
+    systemd-tmpfiles --create spindle-agent.conf || true
+    if [ -x /usr/bin/deb-systemd-helper ]; then
+      # Only removes the mask postrm made on removal.
+      deb-systemd-helper unmask spindle-agent.service >/dev/null || true
+      # was-enabled is true on a first install.
+      if deb-systemd-helper --quiet was-enabled spindle-agent.service; then
+        deb-systemd-helper enable spindle-agent.service >/dev/null || true
+      else
+        deb-systemd-helper update-state spindle-agent.service >/dev/null || true
+      fi
+    fi
+    if [ -d /run/systemd/system ]; then
+      systemctl --system daemon-reload >/dev/null || true
+      if [ -n "$2" ]; then action=restart; else action=start; fi
+      deb-systemd-invoke "${action}" spindle-agent.service >/dev/null || true
+    fi
+    ;;
+esac

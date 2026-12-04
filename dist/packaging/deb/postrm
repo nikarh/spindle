@@ -1,0 +1,22 @@
+#!/bin/sh
+# As dh_installsystemd does it; purge also removes the agent's state (btrfs-progs' scrub status files). The user and
+# group stay, as Debian leaves system users.
+set -e
+
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+  systemctl --system daemon-reload >/dev/null || true
+fi
+if [ -x /usr/bin/deb-systemd-helper ]; then
+  case "$1" in
+    remove)
+      deb-systemd-helper mask spindle-agent.service >/dev/null || true
+      ;;
+    purge)
+      deb-systemd-helper purge spindle-agent.service >/dev/null || true
+      deb-systemd-helper unmask spindle-agent.service >/dev/null || true
+      ;;
+  esac
+fi
+if [ "$1" = purge ]; then
+  rm -rf /var/lib/spindle-agent
+fi

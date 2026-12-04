@@ -1,9 +1,13 @@
-# nfpm config of the host agent's Arch Linux package, built by scripts/package.sh from a static release binary.
+# nfpm config of the host agent's Arch Linux and Debian packages, built by scripts/package.sh from a release binary.
+# That script sets the variables and stages the binary in target/package.
 name: spindle-agent
 arch: ${SPINDLE_ARCH}
 version: ${SPINDLE_PKG_VERSION}
+# Taken as is: scripts/package.sh makes it a valid deb or Arch version.
 version_schema: none
 release: 1
+section: admin
+priority: optional
 maintainer: Nikolay Arhipov <nikarh@users.noreply.github.com>
 description: Spindle's host agent - runs smartctl and btrfs scrubs for the Spindle server over a Varlink socket
 homepage: https://github.com/nikarh/spindle
@@ -14,13 +18,25 @@ overrides:
     depends:
       - glibc
       - smartmontools
+    # Arch's optdepends.
     suggests:
-      - btrfs-progs
+      - "btrfs-progs: btrfs scrubs"
     scripts:
       postinstall: dist/packaging/arch/post_install.sh
       preremove: dist/packaging/arch/pre_remove.sh
+  deb:
+    depends:
+      - libc6 (>= 2.35)
+      - smartmontools (>= 7.0)
+    recommends:
+      - btrfs-progs
+    scripts:
+      postinstall: dist/packaging/deb/postinst
+      preremove: dist/packaging/deb/prerm
+      postremove: dist/packaging/deb/postrm
 
 archlinux:
+  packager: Nikolay Arhipov <nikarh@users.noreply.github.com>
   scripts:
     postupgrade: dist/packaging/arch/post_upgrade.sh
 
