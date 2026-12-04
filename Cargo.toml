@@ -45,4 +45,7 @@ debug = false
 [profile.release]
 strip = true
 panic = "abort"
+# Smaller and faster code across crates, for a release build that takes about 30 s longer.
+lto = "fat"
+codegen-units = 1
 
