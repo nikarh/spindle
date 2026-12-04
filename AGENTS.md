@@ -76,3 +76,9 @@ and the Vite dev server in front of it. Self-tests take a minute (short), 90 sec
 (long) there, scrubs two minutes. Nothing touches real disks.
 `node scripts/rpc.mjs <method> [params JSON]` calls the server's RPC; `varlinkctl call dev/agent.sock ...` the
 agent.
+
+## Releasing
+
+Releases come from the release bot's release PRs, and every push to `main` rebuilds the `latest` pre-release and the
+`main` image (`docs/releasing.md`). The version lives in `[workspace.package]`; the crates' versions of each other
+follow it (`scripts/bump-version.sh`).

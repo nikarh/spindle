@@ -76,14 +76,30 @@ varlinkctl call /run/spindle/agent.sock io.spindle.Agent.Inventory '{}'
 
 The agent needs `smartctl` (smartmontools 7.0 or later) and, for scrubs, `btrfs` (btrfs-progs).
 
-On Arch Linux, use the package (`mise run package` builds `out/spindle-agent-x86_64.pkg.tar.zst`):
+Every [release](https://github.com/nikarh/spindle/releases) has the agent for x86_64 Linux: an Arch Linux package
+and a static binary (no dependencies). The `latest` pre-release has the newest build of `main`. `SHA256SUMS.asc`
+signs the checksums of the files:
+
+```sh
+base=https://github.com/nikarh/spindle/releases/latest/download
+curl -fL -O "$base/spindle-agent-x86_64.pkg.tar.zst" -O "$base/SHA256SUMS" -O "$base/SHA256SUMS.asc"
+curl -fL https://raw.githubusercontent.com/nikarh/spindle/main/docs/signing-key.asc | gpg --import
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+The signing key is "spindle releases", `AC3465A6311E0030370FDD3417E22569E25C15F0`. See
+[docs/releasing.md](docs/releasing.md) for every file a release has.
+
+On Arch Linux, install the package (`mise run package` builds it from source as
+`out/spindle-agent-x86_64.pkg.tar.zst`):
 
 ```sh
 pacman -U spindle-agent-x86_64.pkg.tar.zst
 systemctl enable --now spindle-agent
 ```
 
-Elsewhere, install the static binary (`out/spindle-agent-x86_64`) as `/usr/bin/spindle-agent`, then install the
+Elsewhere, install the static binary (`spindle-agent-x86_64`) as `/usr/bin/spindle-agent`, then install the
 files from `dist/`:
 
 | From | To |
@@ -103,6 +119,9 @@ scrubs through a read-write mount of each filesystem. A scrub runs as the agent'
 it, and the server resumes it.
 
 ### The server
+
+The image is `ghcr.io/nikarh/spindle`: `X.Y.Z`, `X.Y` and `latest` for releases, `main` for the newest build of
+`main`. The same server is a static binary on every release (`spindle-x86_64`).
 
 ```yaml
 services:
