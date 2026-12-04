@@ -1,7 +1,27 @@
+import {
+  IconCircleCheck,
+  IconPlayerPause,
+  IconPlayerPlay,
+  IconPlayerStop,
+  IconX,
+} from '@tabler/icons-react'
+
 import type { Scrub, ScrubErrors } from '../api/generated/api'
 import { useFilesystem, useOverview } from '../api/hooks'
 import { Findings, LevelBadge } from '../components/Status'
-import { Empty, Facts, Failed, Loading, ScrubProgress, Section, Table } from '../components/ui'
+import {
+  Empty,
+  Facts,
+  Failed,
+  Loading,
+  Row,
+  RowLine,
+  Rows,
+  ScrubProgress,
+  Section,
+  Table,
+  type Tone,
+} from '../components/ui'
 import { bytes, count, dateTime, relative } from '../lib/format'
 import { diskHref } from '../lib/router'
 import { useNow } from '../lib/useNow'
@@ -32,10 +52,53 @@ function duration(s: Scrub, now: number): string {
   return `${(minutes / 60).toFixed(1)} h`
 }
 
+const STATUSES: Record<string, { icon: typeof IconX; tone: Tone }> = {
+  running: { icon: IconPlayerPlay, tone: 'accent' },
+  paused: { icon: IconPlayerPause, tone: 'muted' },
+  finished: { icon: IconCircleCheck, tone: 'ok' },
+  canceled: { icon: IconPlayerStop, tone: 'muted' },
+  interrupted: { icon: IconPlayerStop, tone: 'warning' },
+  failed: { icon: IconX, tone: 'failing' },
+}
+
+/** A scrub on a phone: when it started and how it ended on the top line; what it read, how long it took and who
+ * started it under them, then its errors, said loudly when there were any. */
+function ScrubRow({ s, now }: { s: Scrub; now: number }) {
+  const { icon: Icon, tone } = STATUSES[s.status] ?? { icon: IconPlayerStop, tone: 'muted' }
+  const errors = errorText(s.errors)
+  const early = s.status === 'failed' || s.status === 'canceled' || s.status === 'interrupted'
+  return (
+    <Row
+      icon={<Icon size={16} stroke={2} aria-hidden />}
+      tone={errors === 'none' ? tone : 'warning'}
+      marked={s.status === 'failed' || errors !== 'none'}
+      title={dateTime(s.startedAt)}
+      value={early ? `${s.status}, ${scrubRead(s)}` : s.status}
+    >
+      <RowLine>
+        {bytes(s.bytesDone)} · {s.status === 'running' || s.status === 'paused' ? 'for' : 'took'}{' '}
+        {duration(s, now)} · by {s.origin}
+      </RowLine>
+      <RowLine tone={errors === 'none' ? undefined : 'warning'}>
+        {errors === 'none' ? 'No errors' : `Errors: ${errors}`}
+      </RowLine>
+      {s.message !== '' && <RowLine>{s.message}</RowLine>}
+    </Row>
+  )
+}
+
 function Scrubs({ scrubs, now }: { scrubs: Scrub[]; now: number }) {
   if (scrubs.length === 0) return <Empty>Never scrubbed.</Empty>
   return (
-    <Table>
+    <Table
+      phone={
+        <Rows>
+          {scrubs.map((s) => (
+            <ScrubRow key={s.id} s={s} now={now} />
+          ))}
+        </Rows>
+      }
+    >
       <thead>
         <tr>
           <th>Started</th>
@@ -143,7 +206,36 @@ export function Filesystem({ id }: { id: number }) {
         </div>
       </Section>
       <Section title="Devices">
-        <Table>
+        <Table
+          phone={
+            <Rows>
+              {fs.members.map((m) => {
+                const disk = m.deviceId === null ? undefined : disks.get(m.deviceId)
+                const errors = fs.completed?.perDevice[String(m.devid)]
+                const text = errors === undefined ? null : errorText(errors)
+                return (
+                  <Row
+                    key={m.devid}
+                    href={disk === undefined ? undefined : diskHref(disk.id)}
+                    title={
+                      <>
+                        <span className="mono">{m.name}</span>
+                        {disk !== undefined && (
+                          <span className={classes.rowSub}> {disk.model}</span>
+                        )}
+                      </>
+                    }
+                    value={disk === undefined ? '—' : <LevelBadge level={disk.level} />}
+                  >
+                    <RowLine tone={text === null || text === 'none' ? undefined : 'warning'}>
+                      Devid {m.devid} · last scrub&rsquo;s errors: {text ?? 'not scrubbed through'}
+                    </RowLine>
+                  </Row>
+                )
+              })}
+            </Rows>
+          }
+        >
           <thead>
             <tr>
               <th data-num>Devid</th>
