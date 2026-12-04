@@ -40,56 +40,54 @@ error ExpectedMore ()
 ";
 
 struct Running {
-    fsid: String,
     child: Child,
     stderr: Option<JoinHandle<String>>,
 }
 
-/// The scrubs the agent runs: one at a time, and how the last of each filesystem ended.
+/// The scrubs the agent runs, one per filesystem (the server decides what may run together), and how the last of
+/// each filesystem ended.
 #[derive(Default)]
 struct Scrubs {
-    running: Option<Running>,
+    running: HashMap<String, Running>,
     exited: HashMap<String, Exit>,
 }
 
 impl Scrubs {
-    /// Notes the end of the running scrub, if it has ended.
+    /// Notes the end of every running scrub that has ended.
     fn reap(&mut self) {
-        let Some(running) = &mut self.running else {
-            return;
-        };
-        let status = match running.child.try_wait() {
-            Ok(Some(status)) => status,
-            Ok(None) => return,
-            Err(e) => {
-                crate::log::warn(&format!("Waiting for the scrub of {}: {e}", running.fsid));
-                return;
+        let mut ended = Vec::new();
+        for (fsid, running) in &mut self.running {
+            match running.child.try_wait() {
+                Ok(Some(status)) => ended.push((fsid.clone(), status)),
+                Ok(None) => {}
+                Err(e) => crate::log::warn(&format!("Waiting for the scrub of {fsid}: {e}")),
             }
-        };
-        let Some(mut running) = self.running.take() else {
-            return;
-        };
-        let stderr = running
-            .stderr
-            .take()
-            .and_then(|h| h.join().ok())
-            .unwrap_or_default();
-        let message = match without_noise(&stderr).trim() {
-            "" => status.to_string(),
-            text => text.to_owned(),
-        };
-        crate::log::info(&format!(
-            "The scrub of {} ended: {}",
-            running.fsid,
-            message.lines().last().unwrap_or_default()
-        ));
-        self.exited.insert(
-            running.fsid,
-            Exit {
-                success: status.success(),
-                message,
-            },
-        );
+        }
+        for (fsid, status) in ended {
+            let Some(mut running) = self.running.remove(&fsid) else {
+                continue;
+            };
+            let stderr = running
+                .stderr
+                .take()
+                .and_then(|h| h.join().ok())
+                .unwrap_or_default();
+            let message = match without_noise(&stderr).trim() {
+                "" => status.to_string(),
+                text => text.to_owned(),
+            };
+            crate::log::info(&format!(
+                "The scrub of {fsid} ended: {}",
+                message.lines().last().unwrap_or_default()
+            ));
+            self.exited.insert(
+                fsid,
+                Exit {
+                    success: status.success(),
+                    message,
+                },
+            );
+        }
     }
 }
 
@@ -301,9 +299,9 @@ impl Service {
         {
             let mut scrubs = self.scrubs();
             scrubs.reap();
-            if let Some(running) = &scrubs.running {
+            if scrubs.running.contains_key(fsid) {
                 return Err(AgentError::Busy {
-                    reason: format!("the agent is scrubbing {}", running.fsid),
+                    reason: format!("the agent is scrubbing {fsid} already"),
                 });
             }
             let verb = if resume { "resume" } else { "start" };
@@ -322,11 +320,9 @@ impl Service {
                 })?;
             let stderr = child.stderr.take().map(crate::command::drain);
             scrubs.exited.remove(fsid);
-            scrubs.running = Some(Running {
-                fsid: fsid.to_owned(),
-                child,
-                stderr,
-            });
+            scrubs
+                .running
+                .insert(fsid.to_owned(), Running { child, stderr });
         }
         // btrfs refuses at once what it won't do (a scrub already running, nothing to resume): say so.
         std::thread::sleep(Duration::from_secs(1));
@@ -357,7 +353,7 @@ impl Service {
         for _ in 0..50 {
             let mut scrubs = self.scrubs();
             scrubs.reap();
-            if scrubs.running.as_ref().is_none_or(|r| r.fsid != fsid) {
+            if !scrubs.running.contains_key(fsid) {
                 break;
             }
             drop(scrubs);
@@ -375,7 +371,7 @@ impl Service {
         let mut scrubs = self.scrubs();
         scrubs.reap();
         Ok(ScrubState {
-            running: scrubs.running.as_ref().is_some_and(|r| r.fsid == fsid),
+            running: scrubs.running.contains_key(fsid),
             exited: scrubs.exited.get(fsid).cloned(),
             file: self.paths.scrub_file(fsid),
         })

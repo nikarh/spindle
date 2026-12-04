@@ -62,7 +62,7 @@ method StartTest(disk: string, kind: (short, long, selective), first: ?int, last
 # smartctl -X.
 method AbortTest(disk: string) -> (output: string)
 
-# btrfs scrub start (or resume) -B: one scrub at a time.
+# btrfs scrub start (or resume) -B: one scrub per filesystem; scrubs of different filesystems may run together.
 method StartScrub(fsid: string, resume: bool) -> ()
 
 # btrfs scrub cancel. A canceled scrub can be resumed.
