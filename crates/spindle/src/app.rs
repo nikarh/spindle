@@ -16,7 +16,6 @@ use crate::health::Level;
 use crate::smart::{self, Report, State, TestKind};
 
 /// How often a disk running a self-test is read, for its progress.
-const TEST_POLL: Duration = Duration::from_mins(5);
 /// How often a running self-test's progress is read (only that, not the whole report).
 const PROGRESS_POLL: Duration = Duration::from_secs(5);
 /// How long a task that failed to start, or a scrub that ended early, waits before the schedule tries it again.
@@ -195,14 +194,9 @@ impl App {
     async fn poll_loop(self: Arc<Self>) {
         loop {
             self.poll().await;
-            let testing = self.runtime().disks.values().any(|d| d.testing);
-            let wait = if testing {
-                TEST_POLL.min(self.config.smart.interval)
-            } else {
-                self.config.smart.interval
-            };
+            // Not more often while a self-test runs: the progress loop follows it, and the charts keep one pace.
             tokio::select! {
-                () = tokio::time::sleep(wait) => {}
+                () = tokio::time::sleep(self.config.smart.interval) => {}
                 () = self.wake.notified() => {}
             }
         }
