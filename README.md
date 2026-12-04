@@ -1,65 +1,116 @@
 # Spindle
 
-Disk health for one host. Spindle reads every disk's SMART data on a schedule and keeps its history. It runs
-self-tests and btrfs scrubs on a schedule of its own, in the hours you allow. A web UI shows what changed and when.
+Spindle watches the health of the disks in a Linux server. It reads each disk's SMART data every half hour and
+keeps its history, runs the disks' self-tests and btrfs scrubs in the hours you allow, and tells you when a disk gets
+worse: on its web page and, if you like, as a notification on your phone.
 
-Its status reacts to **change** rather than to counts. A disk with 20 CRC errors from a bad cable a year ago is
-not red forever. You **acknowledge** a disk, and from then on it is flagged only when a counter rises again, a
-self-test fails, or the disk itself says it is failing.
+![The overview: a scrub running, five disks with their status and what was found, three btrfs filesystems](docs/screenshots/overview.png)
 
-- **History.** Every value is stored when it changes, so years fit in a small SQLite file. Each value has a step
-  chart that shows when it changed, along with acknowledgements and imported history.
+## Spindle and Scrutiny
+
+Spindle does the same job as [Scrutiny](https://github.com/AnalogJ/scrutiny): a web page with your disks' SMART data
+and its history. What it does differently:
+
+- **Old errors can be acknowledged.** A disk is flagged again only when a counter rises, not for counts it already had.
+- **It runs self-tests and btrfs scrubs** on a schedule, in the hours you allow.
+- **It never wakes a sleeping disk** just to read it.
+- **It is lighter:** one unprivileged container, no InfluxDB, and a small agent on the host for the disk access.
+- **It imports Scrutiny's history**, so you keep what you have.
+
+What it doesn't do: Spindle watches the host it runs on, not many machines from one page. It runs on x86_64 Linux,
+scrubs only btrfs filesystems, and notifies only through [ntfy](https://ntfy.sh).
+
+## Screenshots
+
+A disk's page: what was found, the history of each value, every attribute against its baseline.
+
+![A disk's page with a warning: two uncorrectable errors appeared ten days ago, their history over a year](docs/screenshots/disk.png)
+
+The schedule: every planned test and scrub, when it last ran, when it is due and what it waits for.
+
+![The Schedule page: a scrub running, and every self-test and scrub with its last run, next run and hours](docs/screenshots/schedule.png)
+
+A btrfs filesystem: its devices, scrubs and their errors.
+
+![A filesystem's page with its two devices and its scrubs](docs/screenshots/filesystem.png)
+
+On a phone the tables become cards.
+
+<p>
+  <img src="docs/screenshots/phone-overview.png" width="260" alt="The overview on a phone">
+  <img src="docs/screenshots/phone-disk.png" width="260" alt="A disk's page on a phone">
+</p>
+
+The screenshots show made-up disks from the test fixtures, with a year of made-up history.
+
+## Features
+
+- **History.** Every value is kept when it changes, so years of readings take little space. Each value has a chart
+  that shows when it changed, along with acknowledgements and imported history.
 - **Status from change:**
   - A rise of an error counter (media, link or mechanical) since the baseline is a **warning** for 30 days, then a
     **notice**.
   - **Failing** means a counter fell below the manufacturer's threshold now, SMART's overall result is FAILED, a
     self-test failed after the baseline, or a scrub found errors it couldn't repair.
   - Counts that were already there when Spindle first saw the disk, and nothing since, are notices.
-- **A schedule you can see.** The Schedule page lists every planned task: when it last ran, when it is due, and
-  what it waits for.
-  - Everything runs in the allowed hours (08:00–13:00 by default), per disk and per filesystem if you like, so the
-    disks are quiet at night.
-  - A short test every 30 days and a full surface read every 180 days, by default.
+- **Self-tests on a schedule:**
+  - A short test every 30 days and a read of the whole surface every 180 days, by default.
+  - Everything runs in the allowed hours (08:00–13:00 by default), per disk and per filesystem if you like.
   - A disk whose long test doesn't fit in the hours is read in **slices** (selective self-tests), one window at a
     time, until the whole surface is done. A slice still running when the hours end is stopped, and the next one
-    starts where it got to: the disk says which stretch it was reading.
-  - One long job at a time: a long test or slice never runs during another one, nor during a scrub of the disk's
-    filesystem.
+    starts where it got to.
+  - One long job at a time: a long test never runs during another one, nor during a scrub of the disk's filesystem.
   - A sleeping disk is never woken just to be read.
+  - The Schedule page lists every planned task: when it last ran, when it is due, and what it waits for.
 - **btrfs scrubs:**
-  - Every 90 days by default, or from the UI, with progress, per-device errors and a history.
+  - Every 90 days by default, or from the page, with progress, errors per device and a history.
   - A scheduled scrub still running when its hours end is **paused** and resumed in the next window. You can pause
-    and resume one from the UI too.
-  - A scrub goes on when the agent restarts, and Spindle goes on following it.
-  - Scrubs started outside Spindle show as they run, read from the kernel.
+    and resume one by hand too.
+  - Scrubs started outside Spindle show as they run.
+- **Notifications** through [ntfy](https://ntfy.sh): a disk that gets worse, tests and scrubs as they start and end,
+  the agent out of reach. See [Notifications](#notifications).
 - **Backblaze's drive statistics** on each ATA disk's page, from
   [Backblaze Drive Stats](https://www.backblaze.com/cloud-storage/resources/hard-drive-test-data) (as
-  [drive-failure-stats](https://github.com/nikarh/drive-failure-stats) aggregates it, compiled in, no network):
+  [drive-failure-stats](https://github.com/nikarh/drive-failure-stats) aggregates it, built in, no network):
   - the annualized failure rate of the disk's model, with its 95% interval, and of the model's drives that went into
     service the same year as the disk (estimated from its power-on hours);
   - each of the disk's values decoded as Backblaze's are, the range it falls in and how often drives in that range
     failed, against drives at zero;
-  - every SMART attribute's bucket, raw (decoded as the model's values were: a packed temperature as °C, Seagate's
-    error rates as their error count) and normalized, and its failure rate for the model, and what stands out:
-    the likely failure mode (media, interface or mechanical), next to what the model's failed drives showed;
+  - every SMART attribute's failure rate for the model, and what stands out: the likely failure mode (media,
+    interface or mechanical), next to what the model's failed drives showed;
   - a disk Backblaze doesn't run is matched to nothing: the figures are then those of all its hard disks or SSDs,
     and say so. A model matches only on its model number, kind (SSD or not) and capacity (within 1%). NVMe and SCSI
     disks get nothing: Backblaze runs none.
 
   The figures inform: they never change a disk's status.
-- **Imports Scrutiny's history** (see below). Attribute names, descriptions and Backblaze failure rates come from
-  [Scrutiny](https://github.com/AnalogJ/scrutiny)'s metadata.
+- **Imports Scrutiny's history** (see [below](#importing-scrutinys-history)). Attribute names, descriptions and
+  Backblaze failure rates come from [Scrutiny](https://github.com/AnalogJ/scrutiny)'s metadata.
 
-## How it fits together
+## How it works
 
 Spindle is two programs:
 
-- **`spindle-agent`** runs on the host as its own user, with only the two capabilities smartctl and btrfs need. It is small
-  and keeps no state: it answers a fixed set of calls on a unix socket, `/run/spindle/agent.sock`. It lists the
-  disks and btrfs filesystems, reads a disk's SMART data, starts and aborts self-tests, and starts, cancels and
-  reports btrfs scrubs. It decides nothing.
-- **`spindle`**, the server, runs in a container, unprivileged. It holds the database, the configuration, the
-  schedule and the health logic, and serves the web UI. Everything it does to a disk goes through the agent.
+- **`spindle-agent`** runs on the host. It is small and keeps no state: it answers a fixed set of calls on a unix
+  socket, `/run/spindle/agent.sock`. It lists the disks and btrfs filesystems, reads a disk's SMART data (with
+  `smartctl`), starts and aborts self-tests, and starts, cancels and reports btrfs scrubs. It decides nothing.
+- **`spindle`**, the server, runs in a container, unprivileged. It keeps the history in a SQLite database, holds the
+  configuration, the schedule and the health logic, and serves the web page. Everything it does to a disk goes
+  through the agent.
+
+### The agent's privileges
+
+The agent runs as its own user, `spindle-agent`, not root. It is in the `disk` group (to open the disks) and has
+three capabilities: `CAP_SYS_RAWIO` for SMART commands and self-tests, `CAP_SYS_ADMIN`, which the kernel requires for
+btrfs scrubs and NVMe admin commands, and `CAP_SYSLOG`, to read in the kernel's log how a scrub ended that
+btrfs-progs didn't record. It has no network and access to disk devices and `/dev/kmsg` (read-only) only; `/usr`,
+`/boot` and `/etc` are read-only to it, and file permissions keep it out of everything else. The rest of the system
+stays writable as far as the sandbox goes, because a scrub that repairs needs its filesystem mounted read-write: the
+agent scrubs through a read-write mount of each filesystem.
+
+A scrub runs as the agent's child and goes on when the agent stops or restarts: the server follows it through the
+next agent.
+
+### The socket
 
 Only root and members of the socket's group (`spindle`) may call the agent. The socket speaks
 [Varlink](https://varlink.org) (interface `io.spindle.Agent`, described in
@@ -131,14 +182,7 @@ Install the binary (`spindle-agent-x86_64`) as `/usr/bin/spindle-agent`, then in
 
 Then run `systemd-sysusers`, `systemd-tmpfiles --create` and `systemctl enable --now spindle-agent`.
 
-The unit runs the agent as its own user, `spindle-agent`, not root. It is in the `disk` group (to open the disks)
-and has three capabilities: `CAP_SYS_RAWIO` for SMART commands and self-tests, `CAP_SYS_ADMIN`, which the kernel
-requires for btrfs scrubs and NVMe admin commands, and `CAP_SYSLOG`, to read in the kernel's log how a scrub ended
-that btrfs-progs didn't record. It has no network and access to disk devices and `/dev/kmsg` (read-only) only; `/usr`, `/boot`
-and `/etc` are read-only to it, and file permissions keep it out of everything else. The rest of the system stays
-writable as far as the sandbox goes, because a scrub that repairs needs its filesystem mounted read-write: the agent
-scrubs through a read-write mount of each filesystem. A scrub runs as the agent's child and goes on when the agent
-stops or restarts: the server follows it through the next agent.
+The unit sets up the agent's user and sandbox as [The agent's privileges](#the-agents-privileges) describes.
 
 ### The server
 
@@ -321,40 +365,11 @@ and it shows as missing until it is found. Forget a disk that is gone from its p
 - `mise run dev`: the agent on fixtures (fake `smartctl` and `btrfs`, a made-up sysfs in `dev/`, no root and no real
   disks), the server, and the UI on http://localhost:5173.
 - `mise run check`: formatting, lints, tests, cargo-deny, and that generated files are current.
-- `mise run package`: the binaries of the agent (glibc 2.35 or later) and the server (static, musl), and the
-  agent's Arch and Debian packages, in `out/`.
+- `mise run package`: the binaries and the agent's Arch and Debian packages, in `out/`.
 - `mise run docker`: the server's image.
-- `mise run metadata`: regenerates the attribute metadata from Scrutiny's source.
-- `mise run drive-stats`: Backblaze's drive statistics (below). The tasks that build run it first.
 
-### Backblaze's drive statistics
-
-The server compiles in drive-failure-stats' JSON (about 850 KB), but the repository holds only
-`crates/spindle-drive-stats/drive-stats.lock`: the release (`data-YYYY-qN`) and the SHA-512 of each of its files used.
-`mise run drive-stats` downloads them into `crates/spindle-drive-stats/data/` (ignored by git) and checks them before
-using them: both signatures of `SHA512SUMS`, then every file against `SHA512SUMS` and against the lock. Anything that
-doesn't verify is refused. When the files are there and match the lock, it does nothing. The build
-(`crates/spindle-drive-stats/build.rs`) checks the JSON against the lock again and fails, naming the task, when it is
-missing or another file; it turns the JSON into static tables of numbers, so nothing is parsed at run time.
-
-`mise run drive-stats:update [tag]` moves to another release (by default the newest) and rewrites the lock. The
-**Drive statistics** workflow runs it every week and opens a pull request when there is a newer one. A data update is
-a commit to `main` and reaches the `main` image; there are no releases for data alone.
-
-The signatures are checked with drive-failure-stats' release keys, pinned in `crates/spindle-drive-stats/keys/`
-(`scripts/drive-stats.sh` refuses keys with other fingerprints):
-
-- ML-DSA-87, `signing-key.pem`, checked with `openssl pkeyutl` (OpenSSL 3.5 or later). Its fingerprint, the SHA-384
-  of its DER encoding, is
-  `81c01de19590cb222deed220b88ed9c01c02b52628a80ab49517a0bbaf83e2bee7c59251908d3dab258cabff72852d41`.
-- ed25519 (GnuPG), `signing-key.asc`: `D148923F974FD343564F8B04785AAE915321A4F0`.
-
-Where OpenSSL is older (CI's runners), the Dockerfile's `drive-stats` stage does the same in Alpine:
-`docker build --target drive-stats --output type=local,dest=crates/spindle-drive-stats/data .`
-
-The workspace has four crates: `crates/spindle` (the server), `crates/spindle-agent`, `crates/spindle-varlink`
-(the Varlink wire format and the agent's interface, shared by both) and `crates/spindle-drive-stats` (Backblaze's drive
-statistics as static data, compiled only when the data changes).
+[docs/development.md](docs/development.md) has the rest: the crates, the attribute metadata and how Backblaze's
+data is downloaded, verified and built in. [docs/releasing.md](docs/releasing.md) describes releases.
 
 ## License
 
