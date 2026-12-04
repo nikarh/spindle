@@ -132,9 +132,14 @@ pub struct Exit {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScrubState {
+    /// A scrub the agent started runs now: one it started before it restarted shows in `kernel` and `file` only.
     pub running: bool,
     pub exited: Option<Exit>,
     pub file: Option<ScrubFile>,
+    /// The progress of the scrub the kernel runs now, whoever started it, since it last started or resumed (devices
+    /// only, without times); `None` when it runs none.
+    #[serde(default)]
+    pub kernel: Option<ScrubFile>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

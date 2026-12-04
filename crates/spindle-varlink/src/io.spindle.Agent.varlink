@@ -51,8 +51,10 @@ type ScrubFile (devices: [string]DeviceScrub, updated: int)
 # How a scrub the agent ran ended: its exit, and what it wrote to stderr.
 type Exit (success: bool, message: string)
 
-# running: a scrub the agent started runs now. exited: how the last one it ran ended.
-type ScrubState (running: bool, exited: ?Exit, file: ?ScrubFile)
+# running: a scrub the agent started runs now (one it started before it restarted is in kernel and file only).
+# exited: how the last one it ran ended. kernel: the progress of the scrub the kernel runs now, whoever started it,
+# since it last started or resumed (devices only, no times); none when it runs none.
+type ScrubState (running: bool, exited: ?Exit, file: ?ScrubFile, kernel: ?ScrubFile)
 
 method Inventory() -> (disks: []Disk, filesystems: []Filesystem)
 

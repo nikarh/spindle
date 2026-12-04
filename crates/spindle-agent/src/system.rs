@@ -2,6 +2,8 @@
 //! `btrfs filesystem show`), and btrfs-progs' scrub status files.
 
 use std::collections::BTreeMap;
+use std::fs::File;
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -106,7 +108,7 @@ impl Paths {
     }
 
     /// The fsids of every btrfs filesystem the kernel knows.
-    fn fsids(&self) -> Vec<String> {
+    pub fn fsids(&self) -> Vec<String> {
         let mut fsids: Vec<String> = std::fs::read_dir(self.sysfs.join("fs/btrfs"))
             .into_iter()
             .flatten()
@@ -251,6 +253,27 @@ impl Paths {
         }
     }
 
+    /// The scrub the kernel runs on a filesystem now, whoever started it: the progress of each device it scrubs
+    /// (`BTRFS_IOC_SCRUB_PROGRESS`, which answers `ENOTCONN` for a device it doesn't), since the scrub last started or
+    /// resumed. `None` when it scrubs none.
+    pub fn kernel_scrub(&self, fsid: &str) -> Option<ScrubFile> {
+        let dir = self.mountpoint_of(fsid).and_then(|m| File::open(m).ok())?;
+        let devices: BTreeMap<String, DeviceScrub> =
+            std::fs::read_dir(self.sysfs.join("fs/btrfs").join(fsid).join("devinfo"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|e| e.file_name().to_string_lossy().parse::<u64>().ok())
+                .filter_map(|devid| Some((devid.to_string(), scrub_progress(&dir, devid)?)))
+                .collect();
+        let updated = std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|d| i64::try_from(d.as_secs()).ok())
+            .unwrap_or_default();
+        (!devices.is_empty()).then_some(ScrubFile { devices, updated })
+    }
+
     /// What btrfs-progs last wrote of a filesystem's scrub, if anything.
     pub fn scrub_file(&self, fsid: &str) -> Option<ScrubFile> {
         let path = self.status_dir.join(format!("scrub.status.{fsid}"));
@@ -264,6 +287,46 @@ impl Paths {
         let devices = parse_status(&text, fsid);
         (!devices.is_empty()).then_some(ScrubFile { devices, updated })
     }
+}
+
+/// `_IOWR(0x94, 29, struct btrfs_ioctl_scrub_args)`: the arguments are 1024 bytes.
+#[cfg(not(target_env = "musl"))]
+const BTRFS_IOC_SCRUB_PROGRESS: libc::c_ulong = 0xC400_941D;
+#[cfg(target_env = "musl")]
+const BTRFS_IOC_SCRUB_PROGRESS: libc::c_int = 0xC400_941D_u32.cast_signed();
+
+/// The kernel's progress of its scrub of a device of the filesystem `dir` is on, if it scrubs it (`CAP_SYS_ADMIN`
+/// asks).
+#[allow(unsafe_code)]
+fn scrub_progress(dir: &File, devid: u64) -> Option<DeviceScrub> {
+    // struct btrfs_ioctl_scrub_args: devid, start, end, flags, then struct btrfs_scrub_progress (15 counters) that the
+    // kernel fills in, and padding.
+    let mut args = [0u64; 128];
+    args[0] = devid;
+    // SAFETY: `args` is the 1024 bytes the ioctl reads and writes, alive and exclusively borrowed through the call;
+    // `dir` is an open descriptor.
+    let result =
+        unsafe { libc::ioctl(dir.as_raw_fd(), BTRFS_IOC_SCRUB_PROGRESS, args.as_mut_ptr()) };
+    if result != 0 {
+        return None;
+    }
+    let p = |i: usize| {
+        args.get(4 + i)
+            .map_or(0, |&v| i64::try_from(v).unwrap_or(i64::MAX))
+    };
+    Some(DeviceScrub {
+        data_bytes_scrubbed: p(2),
+        tree_bytes_scrubbed: p(3),
+        read_errors: p(4),
+        csum_errors: p(5),
+        verify_errors: p(6),
+        super_errors: p(9),
+        uncorrectable_errors: p(11),
+        corrected_errors: p(12),
+        last_physical: p(13),
+        unverified_errors: p(14),
+        ..DeviceScrub::default()
+    })
 }
 
 /// `key value` lines, as in `error_stats`.

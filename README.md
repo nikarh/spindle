@@ -30,8 +30,8 @@ self-test fails, or the disk itself says it is failing.
   - Every 90 days by default, or from the UI, with progress, per-device errors and a history.
   - A scheduled scrub still running when its hours end is **paused** and resumed in the next window. You can pause
     and resume one from the UI too.
-  - A scrub that stops with the agent is resumed when the agent is back.
-  - Scrubs started outside Spindle are noticed too.
+  - A scrub goes on when the agent restarts, and Spindle goes on following it.
+  - Scrubs started outside Spindle show as they run, read from the kernel.
 - **Backblaze's drive statistics** on each ATA disk's page, from
   [Backblaze Drive Stats](https://www.backblaze.com/cloud-storage/resources/hard-drive-test-data) (as
   [drive-failure-stats](https://github.com/nikarh/drive-failure-stats) aggregates it, compiled in, no network):
@@ -136,8 +136,8 @@ and has two capabilities: `CAP_SYS_RAWIO` for SMART commands and self-tests, and
 requires for btrfs scrubs and NVMe admin commands. It has no network and access to disk devices only; `/usr`, `/boot`
 and `/etc` are read-only to it, and file permissions keep it out of everything else. The rest of the system stays
 writable as far as the sandbox goes, because a scrub that repairs needs its filesystem mounted read-write: the agent
-scrubs through a read-write mount of each filesystem. A scrub runs as the agent's child: stopping the agent cancels
-it, and the server resumes it.
+scrubs through a read-write mount of each filesystem. A scrub runs as the agent's child and goes on when the agent
+stops or restarts: the server follows it through the next agent.
 
 ### The server
 

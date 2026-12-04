@@ -1,9 +1,9 @@
 //! The agent's calls: `io.spindle.Agent`, and `org.varlink.service` for introspection (`varlinkctl introspect`).
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
-use std::thread::JoinHandle;
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
@@ -41,7 +41,8 @@ error ExpectedMore ()
 
 struct Running {
     child: Child,
-    stderr: Option<JoinHandle<String>>,
+    /// Where its stderr goes: a file, not a pipe, so it outlives the agent (see `start_scrub`).
+    log: PathBuf,
 }
 
 /// The scrubs the agent runs, one per filesystem (the server decides what may run together), and how the last of
@@ -64,14 +65,11 @@ impl Scrubs {
             }
         }
         for (fsid, status) in ended {
-            let Some(mut running) = self.running.remove(&fsid) else {
+            let Some(running) = self.running.remove(&fsid) else {
                 continue;
             };
-            let stderr = running
-                .stderr
-                .take()
-                .and_then(|h| h.join().ok())
-                .unwrap_or_default();
+            let stderr = std::fs::read_to_string(&running.log).unwrap_or_default();
+            let _ = std::fs::remove_file(&running.log);
             let message = match without_noise(&stderr).trim() {
                 "" => status.to_string(),
                 text => text.to_owned(),
@@ -318,25 +316,38 @@ impl Service {
                     reason: format!("the agent is scrubbing {fsid} already"),
                 });
             }
+            // One the agent started before it restarted, or something else's.
+            if self.paths.kernel_scrub(fsid).is_some() {
+                return Err(AgentError::Busy {
+                    reason: format!("btrfs is scrubbing {mountpoint} already"),
+                });
+            }
             let verb = if resume { "resume" } else { "start" };
             crate::log::info(&format!(
                 "{}: scrub {verb} {mountpoint} ({fsid})",
                 who(peer)
             ));
-            let mut child = Command::new(&self.paths.btrfs)
+            // `btrfs scrub` outlives the agent (the unit stops the agent alone): a restart leaves the scrub running and
+            // recorded, and the server goes on following it. So its stderr goes to a file, which no restart breaks.
+            let log = self
+                .paths
+                .status_dir
+                .join(format!("spindle.scrub.{fsid}.log"));
+            let stderr = std::fs::File::create(&log)
+                .map_err(|e| AgentError::failed(format!("{}: {e}", log.display())))?;
+            let child = Command::new(&self.paths.btrfs)
                 .args(["scrub", verb, "-B", "-d", &mountpoint])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
-                .stderr(Stdio::piped())
+                .stderr(stderr)
                 .spawn()
                 .map_err(|e| {
                     AgentError::failed(format!("running {}: {e}", self.paths.btrfs.display()))
                 })?;
-            let stderr = child.stderr.take().map(crate::command::drain);
             scrubs.exited.remove(fsid);
             scrubs
                 .running
-                .insert(fsid.to_owned(), Running { child, stderr });
+                .insert(fsid.to_owned(), Running { child, log });
         }
         // btrfs refuses at once what it won't do (a scrub already running, nothing to resume): say so.
         std::thread::sleep(Duration::from_secs(1));
@@ -388,6 +399,7 @@ impl Service {
             running: scrubs.running.contains_key(fsid),
             exited: scrubs.exited.get(fsid).cloned(),
             file: self.paths.scrub_file(fsid),
+            kernel: self.paths.kernel_scrub(fsid),
         })
     }
 }

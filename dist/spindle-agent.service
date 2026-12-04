@@ -8,8 +8,10 @@ NotifyAccess=main
 ExecStart=/usr/bin/spindle-agent
 Restart=on-failure
 RestartSec=5s
-# A scrub (btrfs scrub -B) runs as the agent's child: stopping the agent cancels it, and the server resumes it.
-KillMode=control-group
+# A scrub (btrfs scrub -B) runs as the agent's child, and goes on when the agent stops or restarts: only the agent is
+# stopped. The kernel's scrub would go on anyway; this way btrfs-progs goes on recording it too, and the server follows
+# it through the next agent.
+KillMode=process
 
 # Its own user, not root: file permissions keep it out of everything that isn't its own. The disk group opens the
 # disks' block devices; CAP_SYS_RAWIO lets smartctl send ATA and SCSI commands to them, and CAP_SYS_ADMIN is what the
