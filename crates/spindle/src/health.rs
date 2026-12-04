@@ -313,7 +313,7 @@ pub fn evaluate(input: &Input) -> Vec<Finding> {
                 key: Some(key.clone()),
                 title: format!("{} is {}", meta.name, change.current),
                 detail: format!(
-                    "It was already {} when spindle first saw the disk, and hasn't risen since.",
+                    "It was already {} when Spindle first saw the disk, and hasn't risen since.",
                     change.baseline
                 ),
                 since: None,

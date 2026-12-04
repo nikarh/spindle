@@ -6,7 +6,7 @@ use serde_json::Value as Json;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reading {
     pub key: String,
-    /// The disk's own name for it (`Reallocated_Sector_Ct`), for keys spindle has no metadata of.
+    /// The disk's own name for it (`Reallocated_Sector_Ct`), for keys Spindle has no metadata of.
     pub name: Option<String>,
     pub raw: Option<i64>,
     pub value: Option<i64>,
@@ -61,7 +61,7 @@ impl TestKind {
 /// An entry of the disk's own self-test log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogEntry {
-    /// `None` for kinds spindle doesn't run (conveyance, vendor).
+    /// `None` for kinds Spindle doesn't run (conveyance, vendor).
     pub kind: Option<TestKind>,
     pub description: String,
     pub passed: bool,

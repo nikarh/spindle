@@ -410,7 +410,7 @@ static METADATA: LazyLock<HashMap<String, Meta>> = LazyLock::new(|| {
     map
 });
 
-/// What `key` is. Keys spindle has no description of get a generic one, named after `fallback_name` (the name the
+/// What `key` is. Keys Spindle has no description of get a generic one, named after `fallback_name` (the name the
 /// disk reports, for vendor attributes).
 pub fn lookup(key: &str, fallback_name: Option<&str>) -> Meta {
     if let Some(meta) = METADATA.get(key) {
