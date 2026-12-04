@@ -3,10 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
-    tags: ['v*']
-    paths-ignore: ['**.md', 'LICENSE-*']
   pull_request:
-    paths-ignore: ['**.md', 'LICENSE-*']
   workflow_dispatch:
 
 concurrency:
@@ -51,16 +48,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
 
-  # The static binaries, the agent's Arch package and the drive statistics' NOTICE.md; on pushes to main and tags,
-  # the server's image too.
+  # That the static binaries and the agent's Arch package build, and the unit is valid. Publish builds them again for
+  # the latest pre-release and releases, with the image.
   package:
-    name: package and image
+    name: package
     needs: check
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install
@@ -75,11 +69,7 @@ jobs:
       - run: docker build --target drive-stats --output type=local,dest=crates/spindle-drive-stats/data .
       - run: mise run web:build
       - name: Build
-        run: |
-          if [[ "${GITHUB_REF}" != refs/tags/v* ]]; then
-            export SPINDLE_VERSION_SUFFIX="-dev+${GITHUB_SHA::7}"
-          fi
-          scripts/package.sh x86_64
+        run: SPINDLE_VERSION_SUFFIX="-dev+${GITHUB_SHA::7}" scripts/package.sh x86_64
       - name: The unit is valid
         run: |
           sudo cp dist/spindle-agent.service /etc/systemd/system/
@@ -89,37 +79,4 @@ jobs:
         with:
           name: spindle-x86_64
           path: out/
-      - name: Image
-        if: github.event_name == 'push'
-        env:
-          IMAGE: ghcr.io/${{ github.repository }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          mkdir -p ci-rootfs/amd64/data
-          chmod 1777 ci-rootfs/amd64/data
-          cp out/spindle-x86_64 ci-rootfs/amd64/spindle
-          docker build -f Dockerfile.ci --build-arg TARGETARCH=amd64 -t spindle:ci .
-          # It runs as the compose example runs it (no agent here: it says so and serves the UI anyway), with a new
-          # named volume for its database.
-          docker run -d --name spindle --read-only --cap-drop=ALL --security-opt no-new-privileges \
-            --user 12345:12345 -v spindle-data:/data -e SPINDLE_TRUSTED_PROXIES=127.0.0.1/32 spindle:ci
-          ok=0
-          for _ in $(seq 1 20); do
-            if docker exec spindle /spindle healthcheck; then ok=1 && break; fi
-            sleep 1
-          done
-          docker logs spindle
-          [[ ${ok} == 1 ]]
-          tags=("sha-${GITHUB_SHA::7}")
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            v=${GITHUB_REF#refs/tags/v}
-            tags+=("${v}" "${v%.*}" latest)
-          else
-            tags+=(main)
-          fi
-          docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin <<<"${GH_TOKEN}"
-          for t in "${tags[@]}"; do
-            docker tag spindle:ci "${IMAGE}:${t}"
-            docker push "${IMAGE}:${t}"
-          done
+          retention-days: 7
