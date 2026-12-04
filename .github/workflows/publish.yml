@@ -1,7 +1,8 @@
 name: Publish
 
-# Builds the binaries and the agent's Arch package once, then: pushes the server's container image to ghcr.io,
-# and signs and uploads the release files. Runs when a release is published (images `X.Y.Z`, `X.Y` and `latest`), and
+# Builds the binaries and the agent's Arch and Debian packages once, then: pushes the server's container image to
+# ghcr.io, signs and uploads the release files, and adds the Arch package to the pacman repository (pacman-x86_64 for
+# releases, pacman-latest-x86_64 for builds of main). Runs when a release is published (images `X.Y.Z`, `X.Y` and `latest`), and
 # for the `latest` pre-release when the Latest workflow calls it (images `main` and `sha-<commit>`). Run by hand, it
 # publishes a release's tag again.
 on:
@@ -48,6 +49,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.TAG }}
+          # scripts/package.sh numbers a build of main by the commits up to it.
+          fetch-depth: 0
       - name: Check the tag matches the version
         if: startsWith(env.TAG, 'v')
         run: test "$TAG" = "v$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Cargo.toml)"
@@ -85,6 +88,8 @@ jobs:
           sudo cp dist/spindle-agent.service /etc/systemd/system/
           sudo install -m 0755 out/spindle-agent-x86_64 /usr/bin/spindle-agent
           systemd-analyze verify /etc/systemd/system/spindle-agent.service
+          sudo rm /etc/systemd/system/spindle-agent.service /usr/bin/spindle-agent
+      - run: scripts/check-deb.sh out/spindle-agent_amd64.deb
       - name: Build the image
         run: |
           docker build -f Dockerfile.ci --build-arg TARGETARCH=amd64 -t spindle:ci \
@@ -169,3 +174,70 @@ jobs:
           gh release view "$TAG" --json assets --jq '.assets[].name' | while IFS= read -r name; do
             [[ -e release/$name ]] || gh release delete-asset "$TAG" "$name" --yes
           done
+
+  pacman:
+    name: pacman repository
+    needs: [upload]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: archlinux:base
+    environment: release
+    defaults:
+      run:
+        shell: bash
+    # The database is downloaded, changed and uploaded again.
+    concurrency:
+      group: pacman-${{ (inputs.tag || github.event.release.tag_name) == 'latest' && 'latest' || 'release' }}
+      cancel-in-progress: false
+    steps:
+      - run: pacman -Syu --noconfirm --needed git github-cli
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          sparse-checkout: |
+            scripts
+            docs
+      # The files of the release, so the repository has exactly those.
+      - name: Download the package from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --dir release --pattern SHA256SUMS --pattern 'spindle-agent-x86_64.pkg.tar.zst'
+          cd release && sha256sum --ignore-missing --strict -c SHA256SUMS
+      - name: Import the signing key
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: gpg --batch --import <<<"$GPG_PRIVATE_KEY"
+      - name: Generate GitHub token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: generate-token
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+      # Releases are kept for good; of the builds of main, the newest 100.
+      - name: Add the package to the repository
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          if [[ "$TAG" == latest ]]; then
+            scripts/pacman-repo.sh pacman-latest-x86_64 100 release/spindle-agent-x86_64.pkg.tar.zst
+          else
+            scripts/pacman-repo.sh pacman-x86_64 0 release/spindle-agent-x86_64.pkg.tar.zst
+          fi
+      # Installed as a user would (see the README).
+      - name: Check pacman installs it from the repository
+        run: |
+          set -euo pipefail
+          repo=pacman-${{ env.TAG == 'latest' && 'latest-' || '' }}x86_64
+          pacman-key --init
+          pacman-key --add docs/signing-key.asc
+          pacman-key --lsign-key AC3465A6311E0030370FDD3417E22569E25C15F0
+          printf '\n[spindle]\nServer = %s/%s/releases/download/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$repo" >> /etc/pacman.conf
+          pacman -Sy --noconfirm spindle-agent
+          expected=$(bsdtar -xOf release/spindle-agent-x86_64.pkg.tar.zst .PKGINFO | sed -n 's/^pkgver = //p')
+          test "$(pacman -Q spindle-agent | awk '{print $2}')" = "$expected"
+          spindle-agent --version
