@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 
 import type { AgentProblemKind, AgentStatus } from '../api/generated/api'
 import { rpc, type Connection } from '../api/rpc'
-import { relative } from '../lib/format'
+import { clock, relative } from '../lib/format'
 import { useNow } from '../lib/useNow'
 import classes from './ConnectionBanner.module.css'
 
@@ -70,10 +70,6 @@ function describe({ problem, failures, lostAt }: Connection): Description {
         reload: true,
       }
   }
-}
-
-function clock(ms: number): string {
-  return new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
 }
 
 /** While Spindle can't reach the host agent: nothing is read, tested or scrubbed, and why. */

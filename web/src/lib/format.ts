@@ -40,8 +40,18 @@ const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
   day: 'numeric',
   hour: '2-digit',
   minute: '2-digit',
+  hourCycle: 'h23',
 })
-const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
+const timeFormat = new Intl.DateTimeFormat(undefined, {
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+
+/** A time of day, always on the 24-hour clock: 09:05, 17:30. */
+export function clock(ms: number): string {
+  return timeFormat.format(ms)
+}
 
 export function date(seconds: number): string {
   return dateFormat.format(seconds * 1000)
