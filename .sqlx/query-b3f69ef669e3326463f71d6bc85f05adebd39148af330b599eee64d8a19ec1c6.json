@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE observations SET ts = ?1\n                 WHERE device_id = ?2 AND state = ?3 AND imported = 0\n                   AND ts = (SELECT MAX(ts) FROM observations WHERE device_id = ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "b3f69ef669e3326463f71d6bc85f05adebd39148af330b599eee64d8a19ec1c6"
+}

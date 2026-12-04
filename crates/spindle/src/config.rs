@@ -70,9 +70,18 @@ impl Default for Http {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Smart {
-    /// How often disks are read. A disk that sleeps is not woken: it is read the next time it is awake.
+    /// How often an awake disk is read. A disk that sleeps is not woken for it: it is read once it is awake.
     #[serde(with = "duration")]
     pub interval: Duration,
+    /// How often a disk not read for `interval` is checked for being awake (without waking it), so one that wakes
+    /// between readings is read while it is up.
+    #[serde(with = "duration")]
+    pub probe: Duration,
+    /// A disk that has slept through every reading this long is woken to be read. `off`: never.
+    #[serde(with = "optional_duration")]
+    pub wake: Option<Duration>,
+    /// The local hours it is woken in. Unset: the schedule's hours.
+    pub wake_hours: Option<Hours>,
     /// Kernel names (`sdf`, `nvme1n1`) never read.
     pub exclude: Vec<String>,
 }
@@ -81,6 +90,9 @@ impl Default for Smart {
     fn default() -> Self {
         Self {
             interval: Duration::from_mins(30),
+            probe: Duration::from_mins(5),
+            wake: Some(Duration::from_hours(24)),
+            wake_hours: None,
             exclude: Vec::new(),
         }
     }
@@ -357,6 +369,9 @@ mod tests {
     fn empty_is_valid() {
         let config: Config = toml::from_str("").unwrap();
         assert_eq!(config.smart.interval, Duration::from_mins(30));
+        assert_eq!(config.smart.probe, Duration::from_mins(5));
+        assert_eq!(config.smart.wake, Some(Duration::from_hours(24)));
+        assert_eq!(config.smart.wake_hours, None);
         assert_eq!(config.schedule.hours, Hours { start: 8, end: 13 });
         assert_eq!(config.tests.long, Some(Duration::from_hours(180 * 24)));
         assert_eq!(config.scrub.every, Some(Duration::from_hours(90 * 24)));
@@ -383,6 +398,12 @@ mod tests {
         assert!(!config.schedule.hours.contains(4));
         assert!(toml::from_str::<Config>("[smart]\ninterval = \"0m\"").is_err());
         assert!(toml::from_str::<Config>("[smart]\nbogus = 1").is_err());
+        let config: Config =
+            toml::from_str("[smart]\nprobe = \"2m\"\nwake = \"off\"\nwake_hours = \"3-5\"")
+                .unwrap();
+        assert_eq!(config.smart.probe, Duration::from_mins(2));
+        assert_eq!(config.smart.wake, None);
+        assert_eq!(config.smart.wake_hours, Some(Hours { start: 3, end: 5 }));
     }
 
     #[test]

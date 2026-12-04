@@ -160,7 +160,10 @@ and `0-24` means any time.
 | `http.listen` | `0.0.0.0:8080` | Where the UI is served. `spindle healthcheck --address` must follow it. |
 | `http.trusted_proxies` | none (required) | Addresses or CIDRs of the authenticating reverse proxy (`$SPINDLE_TRUSTED_PROXIES`, comma-separated). |
 | `http.user_header` | none | The header the proxy names the user in; requests without it are refused (`$SPINDLE_USER_HEADER`). |
-| `smart.interval` | `30m` | How often every disk is read. A sleeping disk is skipped until it wakes. |
+| `smart.interval` | `30m` | How often an awake disk is read. A sleeping disk isn't woken for it. |
+| `smart.probe` | `5m` | How often a disk not read for `smart.interval` is checked for being awake, without waking it: a disk that wakes between readings is read while it is up. |
+| `smart.wake` | `24h` | A disk asleep through every reading this long is woken to be read, so its values and events don't go stale. `off`: never. |
+| `smart.wake_hours` | `schedule.hours` | The local hours a sleeping disk may be woken in. |
 | `smart.exclude` | `[]` | Kernel names never read (`sdf`). Virtual devices are never read. |
 | `schedule.hours` | `8-13` | When scheduled work runs: tests start, long tests and scrubs run. |
 | `tests.short` | `30d` | A short self-test of each disk this often. `off`: never. |

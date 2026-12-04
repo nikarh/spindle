@@ -152,9 +152,9 @@ impl Agent {
         self.call(Client::inventory).await
     }
 
-    pub async fn read_smart(&self, disk: &str) -> Result<String, CallError> {
+    pub async fn read_smart(&self, disk: &str, wake: bool) -> Result<String, CallError> {
         let disk = disk.to_owned();
-        self.call(move |c| c.read_smart(&disk)).await
+        self.call(move |c| c.read_smart(&disk, wake)).await
     }
 
     pub async fn read_progress(&self, disk: &str) -> Result<String, CallError> {

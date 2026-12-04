@@ -23,7 +23,7 @@ const SLICE_SHARE: f64 = 0.8;
 const MIN_SLICE: i64 = 15 * 60;
 const DAY: i64 = 86_400;
 
-fn secs(d: Duration) -> i64 {
+pub fn secs(d: Duration) -> i64 {
     i64::try_from(d.as_secs()).unwrap_or(i64::MAX)
 }
 

@@ -12,8 +12,14 @@
 # user_header = "Remote-User"
 
 [smart]
-# How often every disk is read. A sleeping disk isn't woken for it.
+# How often an awake disk is read. A sleeping disk isn't woken for it.
 # interval = "30m"
+# How often a disk not read for that long is checked for being awake (which doesn't wake it), to read it then.
+# probe = "5m"
+# A disk asleep through every reading this long is woken to be read ("off": never), in these local hours
+# (unset: the schedule's hours).
+# wake = "24h"
+# wake_hours = "8-13"
 # Kernel names never read (e.g. "sdf").
 # exclude = []
 

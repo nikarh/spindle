@@ -27,7 +27,10 @@ pub struct Disk {
     /// `ok`, `standby` or `error`.
     pub state: String,
     pub error: Option<String>,
+    /// The last time it was tried, awake or not.
     pub last_read: Option<i64>,
+    /// The last time it was read in full (it was awake).
+    pub last_ok: Option<i64>,
     pub power_on_hours: Option<i64>,
     pub testing: bool,
     pub supports_tests: bool,
@@ -116,7 +119,7 @@ impl App {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Reads the disks soon, rather than at the next interval.
+    /// Reads every disk soon, rather than when each is due.
     pub fn wake(&self) {
         self.wake.notify_one();
     }
@@ -192,18 +195,20 @@ impl App {
     }
 
     async fn poll_loop(self: Arc<Self>) {
+        let mut all = true;
         loop {
-            self.poll().await;
+            self.poll(all).await;
             // Not more often while a self-test runs: the progress loop follows it, and the charts keep one pace.
-            tokio::select! {
-                () = tokio::time::sleep(self.config.smart.interval) => {}
-                () = self.wake.notified() => {}
-            }
+            let probe = self.config.smart.probe.min(self.config.smart.interval);
+            all = tokio::select! {
+                () = tokio::time::sleep(probe) => false,
+                () = self.wake.notified() => true,
+            };
         }
     }
 
-    /// Reads every disk, then the filesystems.
-    pub async fn poll(self: &Arc<Self>) {
+    /// Reads the disks that are due (`all`: every disk, now), then the filesystems.
+    pub async fn poll(self: &Arc<Self>, all: bool) {
         let inventory = match self.agent.inventory().await {
             Ok(inventory) => inventory,
             Err(e) => {
@@ -221,32 +226,94 @@ impl App {
         self.runtime()
             .disks
             .retain(|name, _| listed.contains_key(name));
+        let ts = now();
         for (name, (sectors, wwn)) in &listed {
-            self.read_disk(name, *sectors, wwn.as_deref()).await;
+            let known = self.known(name, wwn.as_deref()).await;
+            if let Some(wake) = self.due(name, known, ts, all).await {
+                self.read_disk(name, *sectors, known, wake).await;
+            }
         }
         self.read_filesystems(inventory.filesystems).await;
         self.notify();
     }
 
-    async fn read_disk(&self, name: &str, sectors: i64, wwn: Option<&str>) {
+    /// The stored disk a kernel name is: as last read, else by the WWN the kernel knows (a disk asleep since the server
+    /// started hasn't been read yet).
+    async fn known(&self, name: &str, wwn: Option<&str>) -> Option<i64> {
+        let known = self.runtime().disks.get(name).and_then(|d| d.id);
+        if known.is_some() {
+            return known;
+        }
+        let wwn = wwn?;
+        sqlx::query_scalar!(r#"SELECT id AS "id!" FROM devices WHERE ident = ?"#, wwn)
+            .fetch_optional(&self.pool)
+            .await
+            .ok()
+            .flatten()
+    }
+
+    /// Whether a disk is read now: `None` not yet, `Some(wake)` yes, and whether to wake it for that.
+    ///
+    /// A disk is read once its last full reading is `smart.interval` old, checked every `smart.probe` without waking
+    /// it, so one that is up between readings is read while it is. One that slept through all of them for
+    /// `smart.wake` is woken in `smart.wake_hours`.
+    async fn due(&self, name: &str, known: Option<i64>, ts: i64, all: bool) -> Option<bool> {
+        let smart = &self.config.smart;
+        let interval = crate::schedule::secs(smart.interval);
+        let (state, tried, mut last_ok) = self.runtime().disks.get(name).map_or_else(
+            || (String::new(), None, None),
+            |d| (d.state.clone(), d.last_read, d.last_ok),
+        );
+        if last_ok.is_none()
+            && let Some(id) = known
+        {
+            last_ok = sqlx::query_scalar!(
+                "SELECT MAX(ts) FROM observations WHERE device_id = ? AND state = 'ok'",
+                id
+            )
+            .fetch_one(&self.pool)
+            .await
+            .ok()
+            .flatten();
+        }
+        let wake = known.is_some()
+            && smart
+                .wake
+                .is_some_and(|w| last_ok.is_none_or(|ok| ts - ok >= crate::schedule::secs(w)))
+            && crate::schedule::in_hours(
+                smart.wake_hours.unwrap_or(self.config.schedule.hours),
+                ts,
+            );
+        if all {
+            return Some(wake);
+        }
+        // An unreadable disk (or one that didn't answer when woken) is tried again at the reading pace, not at every
+        // probe.
+        if state == "error" && tried.is_some_and(|t| ts - t < interval) {
+            return None;
+        }
+        if wake {
+            return Some(true);
+        }
+        last_ok
+            .is_none_or(|ok| ts - ok >= interval)
+            .then_some(false)
+    }
+
+    async fn read_disk(&self, name: &str, sectors: i64, known: Option<i64>, wake: bool) {
         let ts = now();
+        if wake {
+            tracing::info!(
+                name,
+                "Waking a disk that slept through every reading, to read it"
+            );
+        }
         let result = self
             .agent
-            .read_smart(name)
+            .read_smart(name, wake)
             .await
             .map_err(String::from)
             .and_then(|output| smart::parse(&output));
-        let mut known = self.runtime().disks.get(name).and_then(|d| d.id);
-        if known.is_none()
-            && let Some(wwn) = wwn
-        {
-            // Asleep since the server started, so not read yet: the WWN the kernel knows says which disk it is.
-            known = sqlx::query_scalar!(r#"SELECT id AS "id!" FROM devices WHERE ident = ?"#, wwn)
-                .fetch_optional(&self.pool)
-                .await
-                .ok()
-                .flatten();
-        }
         let report = match result {
             Ok(report) if report.state == State::Ok && !report.ident.is_empty() => report,
             Ok(report) => {
@@ -289,14 +356,28 @@ impl App {
         error: Option<String>,
     ) {
         if let Some(id) = id {
-            let _ = sqlx::query!(
-                "INSERT OR REPLACE INTO observations (device_id, ts, state) VALUES (?, ?, ?)",
-                id,
+            // Asleep (or unreadable) again at the next probe: the latest row moves on rather than a row per probe.
+            let moved = sqlx::query!(
+                "UPDATE observations SET ts = ?1
+                 WHERE device_id = ?2 AND state = ?3 AND imported = 0
+                   AND ts = (SELECT MAX(ts) FROM observations WHERE device_id = ?2)",
                 ts,
+                id,
                 state
             )
             .execute(&self.pool)
-            .await;
+            .await
+            .is_ok_and(|done| done.rows_affected() > 0);
+            if !moved {
+                let _ = sqlx::query!(
+                    "INSERT OR REPLACE INTO observations (device_id, ts, state) VALUES (?, ?, ?)",
+                    id,
+                    ts,
+                    state
+                )
+                .execute(&self.pool)
+                .await;
+            }
         }
         let mut runtime = self.runtime();
         let disk = runtime.disks.entry(name.to_owned()).or_default();
@@ -394,6 +475,7 @@ impl App {
         "ok".clone_into(&mut disk.state);
         disk.error = None;
         disk.last_read = Some(ts);
+        disk.last_ok = Some(ts);
         disk.power_on_hours = power_on_hours;
         disk.testing = testing;
         disk.supports_tests = report.self_test.supported;
