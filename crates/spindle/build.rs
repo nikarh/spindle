@@ -21,7 +21,8 @@ fn main() {
     }
     files.sort();
 
-    // Each file with its brotli and gzip copies (`name.br`, `name.gz`), when the build made them.
+    // Each file with its brotli and gzip copies (`name.br`, `name.gz`), when the build made them. A file with a gzip
+    // copy isn't embedded as it is: the server unpacks the copy for the rare client that accepts neither encoding.
     let include = |path: &Path| format!("include_bytes!({:?})", path.display().to_string());
     let variant = |path: &Path, ext: &str| {
         let mut name = path.as_os_str().to_owned();
@@ -33,7 +34,10 @@ fn main() {
             "None".to_owned()
         }
     };
-    let mut out = String::from("pub static FILES: &[Asset] = &[\n");
+    // An array rather than a slice: a static can't borrow a temporary that holds a `OnceLock`.
+    let mut out =
+        String::from("use std::sync::OnceLock;\n\npub static FILES: [Asset; COUNT] = [\n");
+    let mut count = 0;
     for (name, path) in &files {
         // The copies themselves, which the build names with these exact extensions.
         if path
@@ -42,15 +46,21 @@ fn main() {
         {
             continue;
         }
+        let gzip = variant(path, ".gz");
+        let identity = if gzip == "None" {
+            format!("Some({})", include(path))
+        } else {
+            "None".to_owned()
+        };
         let _ = writeln!(
             out,
-            "    Asset {{ name: {name:?}, identity: {}, br: {}, gzip: {} }},",
-            include(path),
+            "    Asset {{ name: {name:?}, identity: {identity}, br: {}, gzip: {gzip}, unpacked: OnceLock::new() }},",
             variant(path, ".br"),
-            variant(path, ".gz"),
         );
+        count += 1;
     }
     out.push_str("];\n");
+    let _ = writeln!(out, "const COUNT: usize = {count};");
 
     let target = PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_default()).join("assets.rs");
     if let Err(e) = std::fs::write(&target, out) {

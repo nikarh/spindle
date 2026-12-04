@@ -1,14 +1,19 @@
 //! The embedded frontend, sent compressed (brotli or gzip, made at build time) to browsers that accept it.
 
+use std::io::Read as _;
+use std::sync::OnceLock;
+
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 
-/// A file of the built frontend, with its compressed copies when compressing it saved something.
+/// A file of the built frontend, with its compressed copies when compressing it saved something. A file with a gzip
+/// copy has no `identity`: that copy is unpacked once, the first time a client that accepts neither encoding asks.
 struct Asset {
     name: &'static str,
-    identity: &'static [u8],
+    identity: Option<&'static [u8]>,
     br: Option<&'static [u8]>,
     gzip: Option<&'static [u8]>,
+    unpacked: OnceLock<Vec<u8>>,
 }
 
 mod assets {
@@ -21,9 +26,10 @@ const PLACEHOLDER: &str = "<!doctype html><title>Spindle</title><p>The frontend 
 
 static PLACEHOLDER_ASSET: Asset = Asset {
     name: "index.html",
-    identity: PLACEHOLDER.as_bytes(),
+    identity: Some(PLACEHOLDER.as_bytes()),
     br: None,
     gzip: None,
+    unpacked: OnceLock::new(),
 };
 
 fn find(path: &str) -> Option<&'static Asset> {
@@ -78,14 +84,30 @@ fn accepts(headers: &HeaderMap, coding: &str) -> bool {
 }
 
 /// The smallest copy of `asset` that the request accepts.
-fn negotiate(asset: &Asset, headers: &HeaderMap) -> (&'static [u8], Option<Encoding>) {
+fn negotiate(asset: &'static Asset, headers: &HeaderMap) -> (&'static [u8], Option<Encoding>) {
     if let Some(bytes) = asset.br.filter(|_| accepts(headers, "br")) {
         return (bytes, Some(Encoding::Br));
     }
     if let Some(bytes) = asset.gzip.filter(|_| accepts(headers, "gzip")) {
         return (bytes, Some(Encoding::Gzip));
     }
-    (asset.identity, None)
+    (identity(asset), None)
+}
+
+/// The file as it is: embedded, or unpacked from its gzip copy the first time it's needed.
+fn identity(asset: &'static Asset) -> &'static [u8] {
+    if let Some(bytes) = asset.identity {
+        return bytes;
+    }
+    asset.unpacked.get_or_init(|| {
+        let mut out = Vec::new();
+        if let Some(gzip) = asset.gzip
+            && let Err(e) = flate2::read::GzDecoder::new(gzip).read_to_end(&mut out)
+        {
+            tracing::error!(asset = asset.name, "unpacking an embedded file: {e}");
+        }
+        out
+    })
 }
 
 fn respond(asset: &'static Asset, cache: &'static str, headers: &HeaderMap) -> Response {
@@ -161,10 +183,31 @@ mod tests {
 
     static BOTH: Asset = Asset {
         name: "assets/a.js",
-        identity: b"identity",
+        identity: Some(b"identity"),
         br: Some(b"br"),
         gzip: Some(b"gzip"),
+        unpacked: OnceLock::new(),
     };
+
+    #[test]
+    fn unpacks_gzip_for_clients_without_it() {
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        std::io::Write::write_all(&mut gzip, b"plain text").unwrap();
+        let gzip: &'static [u8] = gzip.finish().unwrap().leak();
+        let asset: &'static Asset = Box::leak(Box::new(Asset {
+            name: "assets/b.js",
+            identity: None,
+            br: None,
+            gzip: Some(gzip),
+            unpacked: OnceLock::new(),
+        }));
+        let (bytes, encoding) = negotiate(asset, &headers("identity"));
+        assert_eq!(encoding, None);
+        assert_eq!(bytes, b"plain text");
+        // Unpacked once: the second request gets the same bytes.
+        assert_eq!(negotiate(asset, &headers("")).0.as_ptr(), bytes.as_ptr());
+        assert_eq!(negotiate(asset, &headers("gzip")).1, Some(Encoding::Gzip));
+    }
 
     #[test]
     fn negotiates_the_smallest_accepted() {
