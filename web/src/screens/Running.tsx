@@ -178,7 +178,9 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
         <div className={classes.facts}>
           <span className={classes.state}>
             {state}
-            {job.percent === null ? '' : `, ${String(job.percent)}% done`}
+            {job.percent === null
+              ? ''
+              : `, ${String(job.percent)}% ${job.kind === 'selective' ? 'of this slice' : 'done'}`}
           </span>
           {job.bytesTotal > 0 && (
             <span>

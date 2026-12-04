@@ -727,14 +727,29 @@ impl App {
             } else {
                 next_in(hours, due.max(ts))
             };
+            // The slice running now has read up to its position: the pass has got that far, not only to where it
+            // started.
+            let position = if running {
+                sqlx::query_scalar!(
+                    "SELECT position FROM self_tests
+                     WHERE device_id = ? AND status = 'running' AND kind = 'selective' AND position IS NOT NULL",
+                    id
+                )
+                .fetch_optional(&self.pool)
+                .await?
+                .flatten()
+                .unwrap_or(0)
+            } else {
+                0
+            };
             #[allow(
                 clippy::cast_possible_truncation,
                 clippy::cast_precision_loss,
                 reason = "a percentage"
             )]
-            let progress = pass
-                .as_ref()
-                .map(|p| (p.next_lba as f64 * 100.0 / p.sectors.max(1) as f64) as i64);
+            let progress = pass.as_ref().map(|p| {
+                (p.next_lba.max(position) as f64 * 100.0 / p.sectors.max(1) as f64) as i64
+            });
             out.push(Item {
                 planned: Planned {
                     task: "long".to_owned(),

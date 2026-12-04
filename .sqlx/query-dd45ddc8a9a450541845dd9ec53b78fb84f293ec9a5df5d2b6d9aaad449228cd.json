@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT position FROM self_tests\n                     WHERE device_id = ? AND status = 'running' AND kind = 'selective' AND position IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "position",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "self_tests",
+            "name": "position"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "dd45ddc8a9a450541845dd9ec53b78fb84f293ec9a5df5d2b6d9aaad449228cd"
+}

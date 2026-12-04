@@ -24,8 +24,14 @@ export function taskLabel(task: string): string {
 }
 
 /** When a planned task runs, in words. */
+/** How far a planned task has got: a long test's is the whole disk, not the slice running now. */
+function progressText(p: Planned): string {
+  const percent = String(p.progress ?? 0)
+  return p.task === 'long' ? `${percent}% of the disk read` : `${percent}% done`
+}
+
 export function plannedWhen(p: Planned, now: number): string {
-  const done = p.progress === null ? '' : `, ${String(p.progress)}% done`
+  const done = p.progress === null ? '' : `, ${progressText(p)}`
   if (p.running) return `running now${done}`
   if (p.paused && p.waiting === null) {
     const when = p.next * 1000 <= now ? 'goes on soon' : `goes on ${relative(p.next, now)}`
@@ -40,7 +46,13 @@ export function plannedWhen(p: Planned, now: number): string {
 /** When a planned task runs, short enough for the right of a phone's row, and why it waits, if it does. */
 export function plannedShort(p: Planned, now: number): { when: string; why: string | null } {
   if (p.running)
-    return { when: p.progress === null ? 'running' : `running, ${String(p.progress)}%`, why: null }
+    return {
+      when:
+        p.progress === null
+          ? 'running'
+          : `running, ${String(p.progress)}%${p.task === 'long' ? ' of disk' : ''}`,
+      why: null,
+    }
   if (p.waiting !== null) return { when: 'due, waits', why: p.waiting }
   return { when: plannedWhen(p, now), why: null }
 }
