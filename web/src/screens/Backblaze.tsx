@@ -1,6 +1,7 @@
 // Backblaze's drive statistics for a disk: how drives like it failed. The figures inform; they never set the status.
 
 import { Button } from '@mantine/core'
+import { IconTrendingUp } from '@tabler/icons-react'
 import { useState, type ReactNode } from 'react'
 
 import type {
@@ -8,11 +9,12 @@ import type {
   BackblazeAttribute,
   BackblazeBucket,
   BackblazeGroup,
+  BackblazeMeasure,
   BackblazeSource,
   DeviceDetail,
 } from '../api/generated/api'
 import { Info } from '../components/Info'
-import { Facts, Table } from '../components/ui'
+import { Empty, Facts, Row, RowFacts, RowLine, Rows, Table } from '../components/ui'
 import {
   afr,
   bucketRange,
@@ -176,7 +178,22 @@ function FailureMode({ bb, detail }: { bb: Backblaze; detail: DeviceDetail }) {
             last day, and (of the {count(b.withHistory)} with a month of history) a value that rose
             in that time.
           </p>
-          <Table>
+          <Table
+            phone={
+              <Rows bare>
+                {rows.map(([label, present, rose]) => (
+                  <Row key={label} title={label}>
+                    <span className={classes.bars}>
+                      <span>On the last day</span>
+                      <Bar value={share(present, b.failures)} />
+                      <span>Rose before</span>
+                      <Bar value={share(rose, b.withHistory)} />
+                    </span>
+                  </Row>
+                ))}
+              </Rows>
+            }
+          >
             <thead>
               <tr>
                 <th>Group</th>
@@ -218,10 +235,69 @@ function Bar({ value }: { value: number }) {
   )
 }
 
+function measureOf(bb: Backblaze, m: BackblazeMeasure): string {
+  if (!m.pooled) return 'this model'
+  return bb.pool === 'ssd' ? 'all SSDs' : 'all hard disks'
+}
+
+/** A measure on a phone: its name and this disk's value; under them how drives in the same range failed, against
+ * those at zero or all of them; the interval and how much data it rests on behind a tap. */
+function MeasureRow({ bb, m }: { bb: Backblaze; m: BackblazeMeasure }) {
+  const times = ratio(m.rate, m.reference)
+  // Against the drives at zero, or all of them; not when this disk's range is the one compared with.
+  let against: string | null = null
+  if (m.reference !== null && times !== null && !(m.zero && m.low === 0))
+    against = `${times} ${m.zero ? 'those at 0' : 'all'} (${afr(m.reference.afr)})`
+  return (
+    <Row
+      icon={
+        m.standsOut ? <IconTrendingUp size={16} stroke={2} aria-label="stands out" /> : undefined
+      }
+      tone={m.standsOut ? 'accent' : undefined}
+      marked={m.standsOut}
+      title={measureLabel(m.name)}
+      value={measureValue(m, m.value)}
+      more={
+        <RowFacts
+          items={[
+            ['Range', measureRange(m)],
+            ['Failed a year', m.rate === null ? 'no drive was in it' : afr(m.rate.afr)],
+            ['95%', m.rate === null ? '—' : interval(m.rate)],
+            [
+              'Against',
+              m.reference === null ? '—' : `${afr(m.reference.afr)} ${m.zero ? 'at 0' : 'all'}`,
+            ],
+            ['Drive days', m.rate === null ? '—' : compact(m.rate.driveDays)],
+            ['Of', measureOf(bb, m)],
+          ]}
+        />
+      }
+    >
+      <RowLine tone={m.standsOut ? 'accent' : undefined}>
+        {m.standsOut && 'Stands out: '}
+        {m.rate === null
+          ? `No drive was at ${measureRange(m)}`
+          : `Drives at ${measureRange(m)} failed ${afr(m.rate.afr)} a year`}
+        {against !== null && `, ${against}`}
+      </RowLine>
+    </Row>
+  )
+}
+
 function Measures({ bb }: { bb: Backblaze }) {
   if (bb.measures.length === 0) return null
   return (
-    <Table>
+    <Table
+      phone={
+        <Rows>
+          {bb.measures
+            .toSorted((a, b) => Number(b.standsOut) - Number(a.standsOut))
+            .map((m) => (
+              <MeasureRow key={m.name} bb={bb} m={m} />
+            ))}
+        </Rows>
+      }
+    >
       <thead>
         <tr>
           <th>Measure</th>
@@ -254,7 +330,7 @@ function Measures({ bb }: { bb: Backblaze }) {
               )}
             </td>
             <td data-num>{m.rate === null ? '—' : compact(m.rate.driveDays)}</td>
-            <td>{m.pooled ? (bb.pool === 'ssd' ? 'all SSDs' : 'all hard disks') : 'this model'}</td>
+            <td>{measureOf(bb, m)}</td>
           </tr>
         ))}
       </tbody>
@@ -284,6 +360,15 @@ function bucketCells(b: BackblazeBucket | null, decoding?: string) {
   )
 }
 
+function bucketLine(what: string, b: BackblazeBucket | null, decoding?: string): string {
+  if (b === null) return `${what}: —`
+  const range = bucketRange(b, decoding)
+  if (b.rate === null) return `${what} ${range}: no drive had it`
+  const pct = b.share * 100
+  const share = pct < 0.1 && pct > 0 ? '<0.1' : pct.toFixed(pct >= 10 ? 0 : 1)
+  return `${what} ${range}: failed ${afr(b.rate.afr)} a year · ${share}% of drive days`
+}
+
 /** Worth a look: it stands out, or the disk's value is one few or none of the model's drives had. */
 function notable(a: BackblazeAttribute): boolean {
   const rare = (b: BackblazeBucket | null) => b !== null && (b.rate === null || b.share < 0.05)
@@ -300,7 +385,39 @@ function Attributes({ bb, detail }: { bb: Backblaze; detail: DeviceDetail }) {
   const hidden = sorted.length - shown.length
   return (
     <>
-      <Table>
+      <Table
+        phone={
+          shown.length === 0 ? (
+            <Empty>Every value of this disk is one most of the model’s drives had too.</Empty>
+          ) : (
+            <Rows>
+              {shown.map((a) => (
+                <Row
+                  key={a.key}
+                  icon={
+                    a.standsOut ? (
+                      <IconTrendingUp size={16} stroke={2} aria-label="stands out" />
+                    ) : undefined
+                  }
+                  tone={a.standsOut ? 'accent' : undefined}
+                  marked={a.standsOut}
+                  title={names.get(a.key) ?? a.key}
+                  value={
+                    a.standsOut ? <span className={classes.standsOut}>stands out</span> : undefined
+                  }
+                >
+                  <RowLine tone={a.raw?.standsOut === true ? 'accent' : undefined}>
+                    {bucketLine('Raw', a.raw, a.decoding)}
+                  </RowLine>
+                  <RowLine tone={a.normalized?.standsOut === true ? 'accent' : undefined}>
+                    {bucketLine('Normalized', a.normalized)}
+                  </RowLine>
+                </Row>
+              ))}
+            </Rows>
+          )
+        }
+      >
         <thead>
           <tr>
             <th>Attribute</th>

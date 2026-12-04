@@ -298,7 +298,7 @@ a.card:hover {
   margin: 6px 0;
 }
 
-.bbMode ul {
+.bbMode > ul {
   margin: 6px 0;
   padding-left: 18px;
 }
@@ -411,6 +411,16 @@ tr[data-failed] td:first-child {
 /* What follows a phone row's title, quieter: a disk's model after its name. */
 .rowSub {
   font-weight: 400;
+  font-size: 12.5px;
+  color: var(--ink-dim);
+}
+
+/* Two labelled bars under a row's title on a phone. */
+.bars {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 2px 10px;
   font-size: 12.5px;
   color: var(--ink-dim);
 }
