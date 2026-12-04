@@ -108,7 +108,7 @@ function abortText(job: Job): string {
     case 'long':
       return `A long self-test can’t go on where it stopped: the next one reads the disk from the start${job.percent === null || job.percent === 0 ? '' : `, and the ${String(job.percent)}% read so far is lost`}.`
     case 'selective':
-      return 'The long pass keeps what it has read: the next slice starts about where this one got to, a little before it.'
+      return 'The long pass keeps what it has read: the next slice starts where this one got to.'
     default:
       return 'It is recorded as aborted.'
   }
@@ -146,8 +146,11 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
   else state = 'Running'
   const fraction = job.percent === null ? null : job.percent / 100
   const elapsed = now / 1000 - job.startedAt
+  // A scrub's bytes, and a slice's sectors read, are exact: they give a time to finish. A test's percentage alone is
+  // in tens, too coarse for one.
+  const exact = scrub || job.bytesTotal > 0
   const eta =
-    scrub && !paused && fraction !== null && fraction > 0.01
+    exact && !paused && !job.asleep && fraction !== null && fraction > 0.01
       ? job.startedAt + elapsed / fraction
       : null
   return (
@@ -177,7 +180,7 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
             {state}
             {job.percent === null ? '' : `, ${String(job.percent)}% done`}
           </span>
-          {scrub && job.bytesTotal > 0 && (
+          {job.bytesTotal > 0 && (
             <span>
               {bytes(job.bytesDone)} of {bytes(job.bytesTotal)}
             </span>

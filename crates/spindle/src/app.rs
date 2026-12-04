@@ -364,7 +364,7 @@ impl App {
     ) -> Result<bool, sqlx::Error> {
         let st = &report.self_test;
         let running = sqlx::query!(
-            r#"SELECT id AS "id!", kind, lifetime_hours, pass_id, first_lba, last_lba, remaining FROM self_tests
+            r#"SELECT id AS "id!", kind, lifetime_hours, pass_id, first_lba, last_lba, remaining, position FROM self_tests
                WHERE device_id = ? AND status = 'running'"#,
             id
         )
@@ -386,8 +386,9 @@ impl App {
             }
             for test in &running {
                 sqlx::query!(
-                    "UPDATE self_tests SET remaining = ? WHERE id = ?",
+                    "UPDATE self_tests SET remaining = ?, position = COALESCE(?, position) WHERE id = ?",
                     remaining,
+                    st.position,
                     test.id
                 )
                 .execute(&self.pool)
@@ -457,6 +458,7 @@ impl App {
                         first: test.first_lba,
                         last: test.last_lba,
                         remaining: test.remaining,
+                        position: test.position,
                     };
                     self.advance_pass(id, pass, status, &slice, ts).await?;
                 }
@@ -769,19 +771,24 @@ impl App {
     }
 }
 
-/// A slice of a long pass (a selective self-test of sectors `first..=last`), and the last share of it the disk said
-/// it had left, in whole tens of per cent.
+/// A slice of a long pass (a selective self-test of sectors `first..=last`), and how far the disk last said it had
+/// got: the stretch it was reading (`position`), and the share left in whole tens of per cent.
 struct Slice {
     first: Option<i64>,
     last: Option<i64>,
     remaining: Option<i64>,
+    position: Option<i64>,
 }
 
 impl Slice {
-    /// Where the pass goes on after the slice was stopped: what the disk said it had read, less one more step of its
-    /// 10% resolution, so that rounding never skips a sector. `None` when nothing is known to have been read.
+    /// Where the pass goes on after the slice was stopped: the stretch the disk was reading when last read (what is
+    /// before it was read), or else what it said it had read less one more step of its 10% resolution, so that
+    /// rounding never skips a sector. `None` when nothing is known to have been read.
     fn resume_at(&self) -> Option<i64> {
         let (first, last) = (self.first?, self.last?);
+        if let Some(position) = self.position.filter(|p| (first + 1..=last).contains(p)) {
+            return Some(position);
+        }
         let remaining = self.remaining?.clamp(0, 100);
         let done = (100 - remaining - 10).max(0);
         let read = i128::from(last - first + 1) * i128::from(done) / 100;
@@ -798,8 +805,23 @@ mod slice_tests {
             first: Some(1_000),
             last: Some(1_999),
             remaining,
+            position: None,
         }
         .resume_at()
+    }
+
+    #[test]
+    fn resumes_at_the_reported_position() {
+        let slice = |position| Slice {
+            first: Some(1_000),
+            last: Some(1_999),
+            remaining: Some(90),
+            position,
+        };
+        assert_eq!(slice(Some(1_486)).resume_at(), Some(1_486));
+        // Outside the slice (stale, or nonsense): the percentage decides.
+        assert_eq!(slice(Some(5_000)).resume_at(), None);
+        assert_eq!(slice(Some(1_000)).resume_at(), None);
     }
 
     #[test]

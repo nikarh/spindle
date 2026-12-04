@@ -4,7 +4,7 @@
 //! Long jobs, scrubs and long tests, run one at a time on the whole host. A scheduled scrub still running when its
 //! hours end is paused, and resumed in its next ones. A long pass that doesn't fit in the hours goes in slices
 //! (selective self-tests of consecutive sectors), one a day, each sized to what is left of the hours; a slice still
-//! running when they end is stopped, and the next one starts about where it got to. What starts from the UI ignores
+//! running when they end is stopped, and the next one starts where it got to. What starts from the UI ignores
 //! the hours.
 
 use std::sync::Arc;

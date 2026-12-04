@@ -1,16 +1,16 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.device_id, t.kind, t.origin, t.started_at, t.remaining, t.first_lba, t.last_lba, d.name,\n                      (SELECT MAX(o.ts) FROM observations o WHERE o.device_id = t.device_id AND o.state = 'ok')\n                        AS \"read_at: i64\"\n               FROM self_tests t JOIN devices d ON d.id = t.device_id\n               WHERE t.status = 'running' ORDER BY t.started_at",
+  "query": "SELECT id AS \"id!\", kind, lifetime_hours, pass_id, first_lba, last_lba, remaining, position FROM self_tests\n               WHERE device_id = ? AND status = 'running'",
   "describe": {
     "columns": [
       {
-        "name": "device_id",
+        "name": "id!",
         "ordinal": 0,
         "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "self_tests",
-            "name": "device_id"
+            "name": "id"
           }
         }
       },
@@ -26,41 +26,30 @@
         }
       },
       {
-        "name": "origin",
+        "name": "lifetime_hours",
         "ordinal": 2,
-        "type_info": "Text",
+        "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "self_tests",
-            "name": "origin"
+            "name": "lifetime_hours"
           }
         }
       },
       {
-        "name": "started_at",
+        "name": "pass_id",
         "ordinal": 3,
         "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "self_tests",
-            "name": "started_at"
-          }
-        }
-      },
-      {
-        "name": "remaining",
-        "ordinal": 4,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "self_tests",
-            "name": "remaining"
+            "name": "pass_id"
           }
         }
       },
       {
         "name": "first_lba",
-        "ordinal": 5,
+        "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -71,7 +60,7 @@
       },
       {
         "name": "last_lba",
-        "ordinal": 6,
+        "ordinal": 5,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -81,37 +70,41 @@
         }
       },
       {
-        "name": "name",
-        "ordinal": 7,
-        "type_info": "Text",
+        "name": "remaining",
+        "ordinal": 6,
+        "type_info": "Integer",
         "origin": {
           "Table": {
-            "table": "devices",
-            "name": "name"
+            "table": "self_tests",
+            "name": "remaining"
           }
         }
       },
       {
-        "name": "read_at: i64",
-        "ordinal": 8,
+        "name": "position",
+        "ordinal": 7,
         "type_info": "Integer",
-        "origin": "Expression"
+        "origin": {
+          "Table": {
+            "table": "self_tests",
+            "name": "position"
+          }
+        }
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 1
     },
     "nullable": [
       false,
       false,
-      false,
-      false,
       true,
       true,
       true,
-      false,
+      true,
+      true,
       true
     ]
   },
-  "hash": "85b8f0cb2842428897e819b39117f26a0c25a453a411cc57442b19f04091de51"
+  "hash": "c800dc231e0c9436f4b16482017829f5b685141e5c01e98c5ea15227832f1ace"
 }

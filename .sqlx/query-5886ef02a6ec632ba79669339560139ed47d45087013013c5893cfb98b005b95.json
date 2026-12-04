@@ -1,0 +1,153 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.device_id, t.kind, t.origin, t.started_at, t.remaining, t.first_lba, t.last_lba, t.position,\n                      d.name, d.capacity, (SELECT p.sectors FROM long_passes p WHERE p.id = t.pass_id) AS \"sectors: i64\",\n                      (SELECT MAX(o.ts) FROM observations o WHERE o.device_id = t.device_id AND o.state = 'ok')\n                        AS \"read_at: i64\"\n               FROM self_tests t JOIN devices d ON d.id = t.device_id\n               WHERE t.status = 'running' ORDER BY t.started_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "device_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "self_tests",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "self_tests",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "origin",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "self_tests",
+            "name": "origin"
+          }
+        }
+      },
+      {
+        "name": "started_at",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "self_tests",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "name": "remaining",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "self_tests",
+            "name": "remaining"
+          }
+        }
+      },
+      {
+        "name": "first_lba",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "self_tests",
+            "name": "first_lba"
+          }
+        }
+      },
+      {
+        "name": "last_lba",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "self_tests",
+            "name": "last_lba"
+          }
+        }
+      },
+      {
+        "name": "position",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "self_tests",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "devices",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "capacity",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "devices",
+            "name": "capacity"
+          }
+        }
+      },
+      {
+        "name": "sectors: i64",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "long_passes",
+            "name": "sectors"
+          }
+        }
+      },
+      {
+        "name": "read_at: i64",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "5886ef02a6ec632ba79669339560139ed47d45087013013c5893cfb98b005b95"
+}

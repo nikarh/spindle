@@ -147,7 +147,8 @@ impl App {
     async fn test_jobs(&self) -> Result<Vec<Job>, sqlx::Error> {
         let mut jobs = Vec::new();
         let tests = sqlx::query!(
-            r#"SELECT t.device_id, t.kind, t.origin, t.started_at, t.remaining, t.first_lba, t.last_lba, d.name,
+            r#"SELECT t.device_id, t.kind, t.origin, t.started_at, t.remaining, t.first_lba, t.last_lba, t.position,
+                      d.name, d.capacity, (SELECT p.sectors FROM long_passes p WHERE p.id = t.pass_id) AS "sectors: i64",
                       (SELECT MAX(o.ts) FROM observations o WHERE o.device_id = t.device_id AND o.state = 'ok')
                         AS "read_at: i64"
                FROM self_tests t JOIN devices d ON d.id = t.device_id
@@ -161,6 +162,12 @@ impl App {
                 .disks
                 .values()
                 .any(|d| d.id == Some(t.device_id) && d.state == "standby");
+            let progress = Progress::of(
+                t.first_lba,
+                t.last_lba,
+                t.position,
+                t.sectors.map(|s| t.capacity / s.max(1)),
+            );
             jobs.push(Job {
                 long: long_test(&t.kind),
                 kind: t.kind,
@@ -174,9 +181,12 @@ impl App {
                 origin: t.origin,
                 started_at: t.started_at,
                 paused_by: None,
-                percent: t.remaining.map(|r| (100 - r).clamp(0, 100)),
-                bytes_done: 0,
-                bytes_total: 0,
+                percent: progress
+                    .as_ref()
+                    .map(|p| p.percent)
+                    .or_else(|| t.remaining.map(|r| (100 - r).clamp(0, 100))),
+                bytes_done: progress.as_ref().map_or(0, |p| p.bytes_done),
+                bytes_total: progress.as_ref().map_or(0, |p| p.bytes_total),
                 first_lba: t.first_lba,
                 last_lba: t.last_lba,
                 asleep,
@@ -221,6 +231,37 @@ fn members_of(json: &str) -> Vec<JobDisk> {
         }
     }
     disks
+}
+
+/// How far a selective self-test has read its sectors `first..=last`, from the stretch the disk reads now: exact,
+/// where the disk's percentage is in tens.
+struct Progress {
+    percent: i64,
+    /// Bytes, when the sector size is known (0 otherwise).
+    bytes_done: i64,
+    bytes_total: i64,
+}
+
+impl Progress {
+    fn of(
+        first: Option<i64>,
+        last: Option<i64>,
+        position: Option<i64>,
+        sector_bytes: Option<i64>,
+    ) -> Option<Self> {
+        let (first, last, position) = (first?, last?, position?);
+        if !(first..=last).contains(&position) {
+            return None;
+        }
+        let total = last - first + 1;
+        let done = position - first;
+        let sector = sector_bytes.filter(|b| *b > 0).unwrap_or(0);
+        Some(Self {
+            percent: i64::try_from(i128::from(done) * 100 / i128::from(total)).unwrap_or(0),
+            bytes_done: done.saturating_mul(sector),
+            bytes_total: total.saturating_mul(sector),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -300,5 +341,24 @@ mod tests {
                        {"devid":3,"name":"sdb3","device_id":2},{"devid":4,"name":"loop0","device_id":null}]"#;
         let ids: Vec<i64> = members_of(json).iter().map(|d| d.id).collect();
         assert_eq!(ids, [1, 2]);
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::Progress;
+
+    #[test]
+    fn progress_of_a_slice() {
+        let p = Progress::of(Some(0), Some(2_447_117_321), Some(1_188_906_416), Some(512)).unwrap();
+        assert_eq!(p.percent, 48);
+        assert_eq!(p.bytes_done, 1_188_906_416 * 512);
+        assert_eq!(p.bytes_total, 2_447_117_322 * 512);
+        assert!(Progress::of(Some(10), Some(20), Some(30), Some(512)).is_none());
+        assert!(Progress::of(Some(10), Some(20), None, Some(512)).is_none());
+        assert_eq!(
+            Progress::of(Some(10), Some(19), Some(15), None).map(|p| p.bytes_total),
+            Some(0)
+        );
     }
 }

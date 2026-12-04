@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE self_tests SET remaining = ?, position = COALESCE(?, position) WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "836f987d1b18556cd479ee04ad0356a4628301007125cd87095dd3a59f26379e"
+}

@@ -78,6 +78,8 @@ pub struct LogEntry {
 pub struct SelfTest {
     /// Percent left of the test in progress, if one is.
     pub remaining: Option<i64>,
+    /// A selective self-test in progress: the first sector of the stretch it reads now.
+    pub position: Option<i64>,
     /// Newest first.
     pub log: Vec<LogEntry>,
     /// How long the disk says its tests take, minutes.
@@ -323,6 +325,15 @@ fn test_kind(description: &str) -> Option<TestKind> {
     }
 }
 
+/// A selective self-test in progress says which stretch of its span it reads: exact, where the percentage is in tens.
+fn selective_position(json: &Json) -> Option<i64> {
+    at(json, &["ata_smart_selective_self_test_log", "table"])
+        .and_then(Json::as_array)?
+        .iter()
+        .filter(|span| str_at(span, &["status", "string"]) == Some("Self_test_in_progress"))
+        .find_map(|span| int_at(span, &["current_lba_min"]))
+}
+
 fn self_test(json: &Json) -> SelfTest {
     let mut test = SelfTest::default();
     // ATA: the status byte's high nibble is 0xF while a test runs, the low one the tenths left.
@@ -333,6 +344,9 @@ fn self_test(json: &Json) -> SelfTest {
             test.remaining =
                 Some(int_at(status, &["remaining_percent"]).unwrap_or((value & 0xF) * 10));
         }
+    }
+    if test.remaining.is_some() {
+        test.position = selective_position(json);
     }
     test.selective = at(
         json,
@@ -458,6 +472,32 @@ mod tests {
 
     fn reading<'a>(report: &'a Report, key: &str) -> &'a Reading {
         report.readings.iter().find(|r| r.key == key).unwrap()
+    }
+
+    #[test]
+    fn selective_test_position() {
+        // As smartctl reports a slice in progress: the percentage in tens, the stretch read now exact. Spans not in use
+        // carry the same status value.
+        let json: Json = serde_json::json!({
+            "ata_smart_data": {"self_test": {"status": {"value": 249, "remaining_percent": 90}}},
+            "ata_smart_selective_self_test_log": {"table": [
+                {"lba_min": 0, "lba_max": 2_447_117_321_i64,
+                 "status": {"value": 249, "string": "Self_test_in_progress", "remaining_percent": 9},
+                 "current_lba_min": 1_188_906_416_i64, "current_lba_max": 1_188_971_951_i64},
+                {"lba_min": 0, "lba_max": 0, "status": {"value": 249, "string": "Not_testing"}}
+            ]}
+        });
+        let test = self_test(&json);
+        assert_eq!(test.remaining, Some(90));
+        assert_eq!(test.position, Some(1_188_906_416));
+        // No test running: no position, whatever the log has left.
+        let idle: Json = serde_json::json!({
+            "ata_smart_data": {"self_test": {"status": {"value": 0}}},
+            "ata_smart_selective_self_test_log": {"table": [
+                {"lba_min": 0, "lba_max": 9, "status": {"value": 0, "string": "Completed"}, "current_lba_min": 5}
+            ]}
+        });
+        assert_eq!(self_test(&idle).position, None);
     }
 
     #[test]
