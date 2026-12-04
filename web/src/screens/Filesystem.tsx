@@ -5,7 +5,7 @@ import { Empty, Facts, Failed, Loading, ScrubProgress, Section, Table } from '..
 import { bytes, count, dateTime, relative } from '../lib/format'
 import { diskHref } from '../lib/router'
 import { useNow } from '../lib/useNow'
-import { plannedWhen } from '../lib/tasks'
+import { plannedWhen, scrubRead } from '../lib/tasks'
 import { ScrubButton } from './common'
 import { EventList } from './Events'
 import { cx } from '../lib/cx'
@@ -50,7 +50,11 @@ function Scrubs({ scrubs, now }: { scrubs: Scrub[]; now: number }) {
         {scrubs.map((s) => (
           <tr key={s.id}>
             <td>{dateTime(s.startedAt)}</td>
-            <td>{s.status}</td>
+            <td>
+              {s.status}
+              {(s.status === 'failed' || s.status === 'canceled' || s.status === 'interrupted') &&
+                `, ${scrubRead(s)}`}
+            </td>
             <td data-num>{bytes(s.bytesDone)}</td>
             <td>{duration(s, now)}</td>
             <td data-wrap>
@@ -118,10 +122,21 @@ export function Filesystem({ id }: { id: number }) {
               ],
               [
                 'Last scrub',
-                latest === undefined
-                  ? 'never'
-                  : relative(latest.finishedAt ?? latest.startedAt, now),
+                fs.completed === null
+                  ? 'never through'
+                  : `${relative(fs.completed.finishedAt ?? fs.completed.startedAt, now)}: ${errorText(fs.completed.errors) === 'none' ? 'no errors' : `errors: ${errorText(fs.completed.errors)}`}`,
               ],
+              ...(latest !== undefined &&
+              latest.id !== fs.completed?.id &&
+              latest.status !== 'running' &&
+              latest.status !== 'paused'
+                ? ([
+                    [
+                      'Latest attempt',
+                      `${latest.status} ${relative(latest.finishedAt ?? latest.startedAt, now)}, ${scrubRead(latest)}`,
+                    ],
+                  ] as [string, string][])
+                : []),
               ['Next scrub', next === undefined ? 'not scheduled' : plannedWhen(next, now)],
             ]}
           />
@@ -141,7 +156,7 @@ export function Filesystem({ id }: { id: number }) {
           <tbody>
             {fs.members.map((m) => {
               const disk = m.deviceId === null ? undefined : disks.get(m.deviceId)
-              const errors = latest?.perDevice[String(m.devid)]
+              const errors = fs.completed?.perDevice[String(m.devid)]
               return (
                 <tr key={m.devid}>
                   <td data-num>{m.devid}</td>

@@ -9,7 +9,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::api::Planned;
+use crate::api::{LastRun, Outcome, Planned};
 use crate::app::App;
 use crate::config::Hours;
 use crate::db::{self, now};
@@ -111,6 +111,46 @@ impl Action {
             Self::Scrub(_) => 3,
             Self::Long(_) | Self::Slice { pass: None, .. } => 4,
         }
+    }
+}
+
+/// A self-test's or long pass's status as an outcome: what isn't running, passed or failed ended early.
+fn test_outcome(status: &str) -> Outcome {
+    match status {
+        "running" => Outcome::Running,
+        "passed" => Outcome::Passed,
+        "failed" => Outcome::Failed,
+        _ => Outcome::Stopped,
+    }
+}
+
+/// What a self-test said, for its outcome: nothing when it passed, else the disk's words (or its status).
+fn test_message(status: &str, message: String, failing_lba: Option<i64>) -> String {
+    if status == "passed" || status == "running" {
+        return String::new();
+    }
+    let message = if message.is_empty() {
+        status.to_owned()
+    } else {
+        message
+    };
+    match failing_lba {
+        Some(lba) => format!("{message} (LBA {lba})"),
+        None => message,
+    }
+}
+
+/// The latest run of a task, unless a failed start is more recent.
+fn latest(run: Option<LastRun>, failure: Option<(i64, String)>) -> Option<LastRun> {
+    match (run, failure) {
+        (run, Some((at, message))) if run.as_ref().is_none_or(|r| at >= r.at) => Some(LastRun {
+            outcome: Outcome::Failed,
+            at,
+            finished_at: None,
+            started: false,
+            message,
+        }),
+        (run, _) => run,
     }
 }
 
@@ -233,6 +273,16 @@ impl App {
             tracing::warn!(task, subject = item.planned.subject, error = %e, "A scheduled task didn't start");
             let id = id.unwrap_or_default();
             self.runtime().failed.insert((task.clone(), id), ts);
+            let _ = sqlx::query!(
+                "INSERT INTO start_failures (task, device_id, filesystem_id, ts, message) VALUES (?, ?, ?, ?, ?)",
+                task,
+                item.planned.device_id,
+                item.planned.filesystem_id,
+                ts,
+                e
+            )
+            .execute(&self.pool)
+            .await;
             let message = format!("Scheduled {task} didn't start: {e}");
             let _ = db::event(
                 &self.pool,
@@ -286,6 +336,184 @@ impl App {
                 .await;
         }
         result
+    }
+
+    /// The latest failed start of a scheduled task.
+    async fn start_failure(
+        &self,
+        task: &str,
+        device_id: Option<i64>,
+        filesystem_id: Option<i64>,
+    ) -> Result<Option<(i64, String)>, sqlx::Error> {
+        let row = sqlx::query!(
+            "SELECT ts, message FROM start_failures WHERE task = ? AND device_id IS ? AND filesystem_id IS ?
+             ORDER BY ts DESC LIMIT 1",
+            task,
+            device_id,
+            filesystem_id
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| (r.ts, r.message)))
+    }
+
+    /// How a disk's latest short self-test went.
+    async fn last_short(&self, device_id: i64) -> Result<Option<LastRun>, sqlx::Error> {
+        let run = sqlx::query!(
+            "SELECT started_at, finished_at, status, message, failing_lba FROM self_tests
+             WHERE device_id = ? AND kind = 'short' ORDER BY started_at DESC LIMIT 1",
+            device_id
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .map(|t| LastRun {
+            outcome: test_outcome(&t.status),
+            at: t.started_at,
+            finished_at: t.finished_at,
+            started: true,
+            message: test_message(&t.status, t.message, t.failing_lba),
+        });
+        Ok(latest(
+            run,
+            self.start_failure("short", Some(device_id), None).await?,
+        ))
+    }
+
+    /// How a disk's latest long self-test or long pass went: a pass between slices is paused, a failed one says
+    /// what its slice found.
+    async fn last_long(
+        &self,
+        device_id: i64,
+        testing: bool,
+    ) -> Result<Option<LastRun>, sqlx::Error> {
+        let test = sqlx::query!(
+            "SELECT started_at, finished_at, status, message, failing_lba FROM self_tests
+             WHERE device_id = ? AND kind = 'long' ORDER BY started_at DESC LIMIT 1",
+            device_id
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        let pass = sqlx::query!(
+            r#"SELECT id AS "id!", started_at, finished_at, status FROM long_passes
+               WHERE device_id = ? ORDER BY started_at DESC LIMIT 1"#,
+            device_id
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        let test = test.filter(|t| pass.as_ref().is_none_or(|p| t.started_at >= p.started_at));
+        let run = match (test, pass) {
+            (Some(t), _) => Some(LastRun {
+                outcome: test_outcome(&t.status),
+                at: t.started_at,
+                finished_at: t.finished_at,
+                started: true,
+                message: test_message(&t.status, t.message, t.failing_lba),
+            }),
+            (_, Some(p)) => {
+                let slice = sqlx::query!(
+                    "SELECT status, message, failing_lba FROM self_tests WHERE pass_id = ?
+                     ORDER BY started_at DESC LIMIT 1",
+                    p.id
+                )
+                .fetch_optional(&self.pool)
+                .await?;
+                let outcome = match p.status.as_str() {
+                    "running"
+                        if testing && slice.as_ref().is_some_and(|s| s.status == "running") =>
+                    {
+                        Outcome::Running
+                    }
+                    "running" => Outcome::Paused,
+                    status => test_outcome(status),
+                };
+                let message = match (outcome, slice) {
+                    (Outcome::Failed, Some(s)) => test_message("failed", s.message, s.failing_lba),
+                    (Outcome::Stopped, _) => "The disk changed or went away".to_owned(),
+                    _ => String::new(),
+                };
+                Some(LastRun {
+                    outcome,
+                    at: p.started_at,
+                    finished_at: p.finished_at,
+                    started: true,
+                    message,
+                })
+            }
+            (None, None) => None,
+        };
+        Ok(latest(
+            run,
+            self.start_failure("long", Some(device_id), None).await?,
+        ))
+    }
+
+    /// How a filesystem's latest scrub went: errors it couldn't repair make it failed.
+    async fn last_scrub(&self, filesystem_id: i64) -> Result<Option<LastRun>, sqlx::Error> {
+        let run = sqlx::query!(
+            "SELECT started_at, finished_at, status, message, uncorrectable_errors, bytes_done, bytes_total,
+                    read_errors + csum_errors + verify_errors + super_errors AS \"errors!: i64\"
+             FROM scrubs WHERE filesystem_id = ? ORDER BY started_at DESC LIMIT 1",
+            filesystem_id
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .map(|s| {
+            let (outcome, message) = match s.status.as_str() {
+                "running" => (Outcome::Running, String::new()),
+                "paused" => (Outcome::Paused, String::new()),
+                "finished" if s.uncorrectable_errors > 0 => (
+                    Outcome::Failed,
+                    format!(
+                        "{} errors, {} not repaired",
+                        s.errors, s.uncorrectable_errors
+                    ),
+                ),
+                "finished" if s.errors > 0 => (
+                    Outcome::Passed,
+                    format!("{} errors, all repaired", s.errors),
+                ),
+                "finished" => (Outcome::Passed, String::new()),
+                status => {
+                    // How far one that ended early got.
+                    #[allow(
+                        clippy::cast_possible_truncation,
+                        clippy::cast_precision_loss,
+                        reason = "a percentage"
+                    )]
+                    let read = (s.bytes_done > 0 && s.bytes_total > 0).then(|| {
+                        let pct = (s.bytes_done as f64 * 100.0 / s.bytes_total as f64).min(100.0);
+                        format!("{}% read", pct as i64)
+                    });
+                    let what = if s.message.is_empty() || (status != "failed" && s.message == status) {
+                        status.to_owned()
+                    } else {
+                        s.message
+                    };
+                    let message = match read {
+                        Some(read) => format!("{what}; {read}"),
+                        None => what,
+                    };
+                    let outcome = if status == "failed" {
+                        Outcome::Failed
+                    } else {
+                        Outcome::Stopped
+                    };
+                    (outcome, message)
+                }
+            };
+            LastRun {
+                outcome,
+                at: s.started_at,
+                finished_at: s.finished_at,
+                started: true,
+                message,
+            }
+        });
+        Ok(latest(
+            run,
+            self.start_failure("scrub", None, Some(filesystem_id))
+                .await?,
+        ))
     }
 
     /// What the schedule holds, for the UI: every present disk's short tests and long passes, every present
@@ -396,6 +624,7 @@ impl App {
                         progress: None,
                         note: None,
                         waiting: waiting.filter(|_| due <= ts && in_hours(hours, ts)),
+                        last_run: self.last_short(id).await?,
                     },
                     action: Some(Action::Short(id)),
                 });
@@ -521,6 +750,7 @@ impl App {
                     progress,
                     note,
                     waiting: waiting.filter(|_| due <= ts && in_hours(hours, ts)),
+                    last_run: self.last_long(id, disk.testing).await?,
                 },
                 action,
             });
@@ -533,23 +763,28 @@ impl App {
                 continue;
             }
             let hours = schedule.hours;
-            let last = sqlx::query_scalar!(
-                "SELECT MAX(started_at) FROM scrubs WHERE filesystem_id = ?",
-                id
-            )
-            .fetch_one(&self.pool)
-            .await?;
+            // Only a scrub that read everything counts as run; after one that ended early (failed, canceled,
+            // interrupted) the next waits a while, so as not to start again at once what was just stopped.
+            let last = crate::scrub::latest_scrub(&self.pool, *id, crate::scrub::Which::Completed)
+                .await?
+                .map(|(_, started)| started);
             let latest = sqlx::query!(
-                "SELECT started_at, bytes_done, bytes_total FROM scrubs WHERE filesystem_id = ?
+                "SELECT started_at, finished_at, status, bytes_done, bytes_total FROM scrubs WHERE filesystem_id = ?
                  ORDER BY started_at DESC LIMIT 1",
                 id
             )
             .fetch_optional(&self.pool)
             .await?;
             let running = scrubbing.contains(id);
-            let due = match (&paused, &latest) {
-                (Some(_), Some(latest)) => latest.started_at,
-                _ => last.map_or(ts, |l| l + schedule.every.map_or(0, secs)),
+            let due = if let (Some(_), Some(latest)) = (&paused, &latest) {
+                latest.started_at
+            } else {
+                let due = last.map_or(ts, |l| l + schedule.every.map_or(0, secs));
+                let ended_early = latest
+                    .as_ref()
+                    .filter(|l| matches!(l.status.as_str(), "failed" | "canceled" | "interrupted"))
+                    .and_then(|l| l.finished_at);
+                ended_early.map_or(due, |at| due.max(at + crate::app::RETRY))
             };
             #[allow(
                 clippy::cast_possible_truncation,
@@ -603,6 +838,7 @@ impl App {
                     waiting: waiting.filter(|w| {
                         due <= ts && (in_hours(hours, ts) || w == "Paused from the UI")
                     }),
+                    last_run: self.last_scrub(*id).await?,
                 },
                 action: Some(if paused.is_some() {
                     Action::Resume(*id)
@@ -692,5 +928,39 @@ mod tests {
         assert!(matches!(actions[1], Action::Slice { .. }));
         assert_eq!(actions[2], Action::Short(1));
         assert_eq!(actions[4], Action::Long(1));
+    }
+
+    #[test]
+    fn a_failed_start_shows_until_a_run_is_newer() {
+        let run = |at| LastRun {
+            outcome: Outcome::Passed,
+            at,
+            finished_at: Some(at + 60),
+            started: true,
+            message: String::new(),
+        };
+        let failed = latest(
+            Some(run(100)),
+            Some((200, "Read-only file system".to_owned())),
+        )
+        .unwrap();
+        assert_eq!(failed.outcome, Outcome::Failed);
+        assert!(!failed.started);
+        assert_eq!(failed.message, "Read-only file system");
+        assert_eq!(
+            latest(Some(run(300)), Some((200, String::new()))),
+            Some(run(300))
+        );
+        assert!(latest(None, Some((200, String::new()))).is_some());
+        assert_eq!(latest(None, None), None);
+        assert_eq!(test_outcome("aborted"), Outcome::Stopped);
+        assert_eq!(
+            test_message("passed", "Completed without error".to_owned(), None),
+            ""
+        );
+        assert_eq!(
+            test_message("failed", "Completed: read failure".to_owned(), Some(42)),
+            "Completed: read failure (LBA 42)"
+        );
     }
 }

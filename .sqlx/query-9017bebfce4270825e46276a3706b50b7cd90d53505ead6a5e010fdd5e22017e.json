@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO scrubs (filesystem_id, origin, started_at, status, bytes_total, bytes_done,\n                                         csum_errors)\n                     VALUES (1, 'schedule', ?, ?, 100, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "9017bebfce4270825e46276a3706b50b7cd90d53505ead6a5e010fdd5e22017e"
+}

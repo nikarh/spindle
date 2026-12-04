@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT ts, message FROM start_failures WHERE task = ? AND device_id IS ? AND filesystem_id IS ?\n             ORDER BY ts DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "ts",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "start_failures",
+            "name": "ts"
+          }
+        }
+      },
+      {
+        "name": "message",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "start_failures",
+            "name": "message"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "a3941a000153b9e1ed916d55e49001e8d716fcdf70aec5310e6f615f3db9cc7d"
+}

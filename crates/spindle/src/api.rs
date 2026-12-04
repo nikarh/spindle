@@ -567,8 +567,15 @@ pub struct FilesystemSummary {
     pub present: bool,
     pub level: Level,
     pub findings: Vec<Finding>,
-    /// The latest scrub, running or not.
+    /// The latest scrub, running or not, however it ended.
     pub scrub: Option<Scrub>,
+    /// The latest scrub that read the whole filesystem (errors found or not): its last scrub. Scrubs that failed,
+    /// were canceled or interrupted don't count.
+    pub completed: Option<Scrub>,
+    /// The latest scrub that read anything: the errors found are its.
+    #[serde(skip)]
+    #[cfg_attr(test, ts(skip))]
+    pub checked: Option<Scrub>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq, Eq)]
@@ -648,6 +655,38 @@ pub struct Planned {
     pub note: Option<String>,
     /// Why it waits although due (another test, a scrub, the disk is asleep...).
     pub waiting: Option<String>,
+    /// How its latest run went, scheduled or not; `null`: it never ran.
+    pub last_run: Option<LastRun>,
+}
+
+/// The latest run of a planned task, or its latest start when that failed (more recent than any run).
+#[derive(Debug, Serialize, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct LastRun {
+    pub outcome: Outcome,
+    /// When it started, or failed to.
+    pub at: i64,
+    pub finished_at: Option<i64>,
+    /// `false`: the schedule couldn't start it, and `message` says why.
+    pub started: bool,
+    /// What went wrong or what it found, in a line; empty when there is nothing to say.
+    pub message: String,
+}
+
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
+#[serde(rename_all = "camelCase")]
+pub enum Outcome {
+    Running,
+    /// Stopped to go on later: a scrub paused, a long pass between slices.
+    Paused,
+    /// Done, and found nothing it couldn't repair.
+    Passed,
+    /// Failed, found errors it couldn't repair, or didn't start.
+    Failed,
+    /// Ended before it was done: aborted, canceled, interrupted, or its disk changed.
+    Stopped,
 }
 
 #[derive(Debug, Serialize, Clone)]

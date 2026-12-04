@@ -16,6 +16,7 @@ use crate::db::now;
 use crate::drive_stats;
 use crate::health::{self, Finding, Input, Level, Point, TestResult};
 use crate::metadata::{self, Kind};
+use crate::scrub::{Which, latest_scrub};
 use crate::smart::TestKind;
 
 fn error(code: ErrorCode, message: impl Into<String>) -> RpcError {
@@ -363,7 +364,7 @@ async fn build_device(
     });
     // Scrub errors on this disk, from its filesystems' latest scrubs.
     for fs in filesystems {
-        let Some(scrub) = &fs.scrub else { continue };
+        let Some(scrub) = &fs.checked else { continue };
         for member in fs.members.iter().filter(|m| m.device_id == Some(row.id)) {
             let Some(errors) = scrub.per_device.get(&member.devid.to_string()) else {
                 continue;
@@ -497,6 +498,27 @@ async fn scrubs(app: &App, fs_id: i64, limit: i64) -> Result<Vec<Scrub>, RpcErro
     Ok(rows.into_iter().map(scrub_of).collect())
 }
 
+/// A filesystem's latest scrub of a kind (see [`Which`]).
+async fn scrub_of_kind(app: &App, fs_id: i64, which: Which) -> Result<Option<Scrub>, RpcError> {
+    let Some((id, _)) = latest_scrub(&app.pool, fs_id, which)
+        .await
+        .map_err(internal)?
+    else {
+        return Ok(None);
+    };
+    let row = sqlx::query_as!(
+        ScrubRow,
+        r#"SELECT id AS "id!", origin, started_at, finished_at, status, paused_by, bytes_total, bytes_done, read_errors,
+                  csum_errors, verify_errors, super_errors, uncorrectable_errors, corrected_errors, per_device, message
+           FROM scrubs WHERE id = ?"#,
+        id
+    )
+    .fetch_optional(&app.pool)
+    .await
+    .map_err(internal)?;
+    Ok(row.map(scrub_of))
+}
+
 #[derive(serde::Deserialize)]
 struct StoredMember {
     devid: i64,
@@ -532,6 +554,8 @@ async fn filesystem_summaries(
     for r in rows {
         let members: Vec<StoredMember> = serde_json::from_str(&r.members).unwrap_or_default();
         let scrub = scrubs(app, r.id, 1).await?.into_iter().next();
+        let completed = scrub_of_kind(app, r.id, Which::Completed).await?;
+        let checked = scrub_of_kind(app, r.id, Which::Checked).await?;
         let mut findings = Vec::new();
         let used = present.get(&r.id).copied();
         if used.is_none() {
@@ -551,7 +575,7 @@ async fn filesystem_summaries(
                 since: None,
             });
         }
-        if let Some(scrub) = &scrub {
+        if let Some(scrub) = &checked {
             let e = &scrub.errors;
             if e.uncorrectable_errors > 0 {
                 findings.push(Finding {
@@ -578,19 +602,19 @@ async fn filesystem_summaries(
                     since: Some(scrub.started_at),
                 });
             }
-            if scrub.status == "failed" {
-                findings.push(Finding {
-                    level: Level::Warning,
-                    key: None,
-                    title: "The last scrub failed".to_owned(),
-                    detail: scrub.message.clone(),
-                    since: Some(scrub.started_at),
-                });
-            }
+        }
+        if let Some(scrub) = scrub.as_ref().filter(|s| s.status == "failed") {
+            findings.push(Finding {
+                level: Level::Warning,
+                key: None,
+                title: "The last scrub failed".to_owned(),
+                detail: scrub.message.clone(),
+                since: Some(scrub.started_at),
+            });
         }
         if let (Some(every), Some(_)) = (app.config.filesystem(&r.label, &r.fsid).every, used) {
             let every = i64::try_from(every.as_secs()).unwrap_or(i64::MAX);
-            let last = scrub.as_ref().map(|s| s.started_at);
+            let last = completed.as_ref().map(|s| s.started_at);
             if last.is_none_or(|l| ts - l > 2 * every) {
                 findings.push(Finding {
                     level: Level::Notice,
@@ -624,6 +648,8 @@ async fn filesystem_summaries(
             level: health::level(&findings),
             findings,
             scrub,
+            completed,
+            checked,
         });
     }
     Ok(out)

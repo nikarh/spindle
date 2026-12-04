@@ -364,3 +364,41 @@ tr[data-stands-out] td:first-child {
     width: 48px;
   }
 }
+
+/* A task's last run: an icon and a word, colored by how it went. */
+.outcome {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-dim);
+}
+
+.outcome svg {
+  flex: none;
+}
+
+.outcome[data-outcome='passed'] svg {
+  color: var(--status-ok);
+}
+
+.outcome[data-outcome='running'] svg {
+  color: var(--accent);
+}
+
+.outcome[data-outcome='failed'] {
+  color: var(--status-failing);
+  font-weight: 620;
+}
+
+.outcomeWord {
+  color: inherit;
+}
+
+.outcomeWhen {
+  font-weight: 400;
+  color: var(--ink-faint);
+}
+
+tr[data-failed] td:first-child {
+  box-shadow: inset 3px 0 0 var(--status-failing);
+}

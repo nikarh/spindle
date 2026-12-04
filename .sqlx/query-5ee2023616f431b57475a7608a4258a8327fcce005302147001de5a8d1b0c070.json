@@ -1,0 +1,105 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT started_at, finished_at, status, message, uncorrectable_errors, bytes_done, bytes_total,\n                    read_errors + csum_errors + verify_errors + super_errors AS \"errors!: i64\"\n             FROM scrubs WHERE filesystem_id = ? ORDER BY started_at DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "started_at",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "name": "finished_at",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "finished_at"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "message",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "message"
+          }
+        }
+      },
+      {
+        "name": "uncorrectable_errors",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "uncorrectable_errors"
+          }
+        }
+      },
+      {
+        "name": "bytes_done",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "bytes_done"
+          }
+        }
+      },
+      {
+        "name": "bytes_total",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "bytes_total"
+          }
+        }
+      },
+      {
+        "name": "errors!: i64",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "5ee2023616f431b57475a7608a4258a8327fcce005302147001de5a8d1b0c070"
+}

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use sqlx::SqlitePool;
 
-use spindle_varlink::agent::Exit;
+use spindle_varlink::agent::{AgentError, Exit};
 
 use crate::agent::{CallError, Filesystem, ScrubFile};
 use crate::api::ScrubErrors;
@@ -106,7 +106,26 @@ impl App {
         self.claim(fs_id, origin);
         if let Err(e) = self.agent.start_scrub(&fsid, false).await {
             self.runtime().scrubs.remove(&fs_id);
-            return Err(e.into());
+            let message = e.to_string();
+            // btrfs ran and failed at once (the agent refused nothing): a run of its own that failed. btrfs-progs
+            // may have written a status file for it, which isn't then taken for a scrub something else ran.
+            if !matches!(e, CallError::Refused(AgentError::Failed { .. })) {
+                return Err(message);
+            }
+            let _ = sqlx::query!(
+                "INSERT INTO scrubs (filesystem_id, origin, started_at, finished_at, status, bytes_total, message)
+                 VALUES (?, ?, ?, ?, 'failed', ?, ?)",
+                fs_id,
+                origin,
+                ts,
+                ts,
+                used,
+                message
+            )
+            .execute(&self.pool)
+            .await;
+            self.notify();
+            return Err(message);
         }
         let id = sqlx::query_scalar!(
             r#"INSERT INTO scrubs (filesystem_id, origin, started_at, status, bytes_total)
@@ -430,17 +449,8 @@ impl App {
         )
         .fetch_optional(&self.pool)
         .await?;
-        let running = !file.finished() && !file.canceled() && now() - file.updated < STALE;
-        let state = if running {
-            "running"
-        } else if file.finished() {
-            "finished"
-        } else if file.canceled() {
-            "canceled"
-        } else {
-            "interrupted"
-        };
-        let finished = (!running).then(|| started + file.duration());
+        let state = external_status(file, now());
+        let finished = (state != "running").then(|| started + file.duration());
         let (errors, per_device) = scrub_errors(file);
         let id = match known {
             // Spindle's, or already noted and over.
@@ -473,6 +483,59 @@ impl App {
     }
 }
 
+/// Which of a filesystem's scrubs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Which {
+    /// The latest one that read the whole filesystem (`finished`), errors found or not: the filesystem's last
+    /// scrub, from which the next one is due. A scrub that failed, was canceled or interrupted doesn't count, however
+    /// far it got.
+    Completed,
+    /// The latest one that read anything (finished, or not without reading): what the errors found are taken from.
+    Checked,
+}
+
+/// The id and start of a filesystem's latest scrub of a kind.
+pub async fn latest_scrub(
+    pool: &SqlitePool,
+    filesystem_id: i64,
+    which: Which,
+) -> Result<Option<(i64, i64)>, sqlx::Error> {
+    let row = match which {
+        Which::Completed => sqlx::query!(
+            r#"SELECT id AS "id!", started_at FROM scrubs WHERE filesystem_id = ? AND status = 'finished'
+               ORDER BY started_at DESC, id DESC LIMIT 1"#,
+            filesystem_id
+        )
+        .fetch_optional(pool)
+        .await?
+        .map(|r| (r.id, r.started_at)),
+        Which::Checked => sqlx::query!(
+            r#"SELECT id AS "id!", started_at FROM scrubs
+               WHERE filesystem_id = ? AND (status = 'finished' OR bytes_done > 0)
+               ORDER BY started_at DESC, id DESC LIMIT 1"#,
+            filesystem_id
+        )
+        .fetch_optional(pool)
+        .await?
+        .map(|r| (r.id, r.started_at)),
+    };
+    Ok(row)
+}
+
+/// The state of a scrub something else runs, from btrfs-progs' status file alone. btrfs-progs marks a device
+/// `finished` whenever its scrub returned, and `canceled` too when it returned an error (a cancel among them).
+fn external_status(file: &ScrubFile, now: i64) -> &'static str {
+    if file.canceled() {
+        "canceled"
+    } else if file.finished() {
+        "finished"
+    } else if now - file.updated < STALE {
+        "running"
+    } else {
+        "interrupted"
+    }
+}
+
 /// How a scrub that no longer runs ended, from its status file, the exit of `btrfs scrub` and what Spindle asked of
 /// it; and whether to resume it at once (a manual scrub that stopped with the agent).
 fn outcome(
@@ -481,8 +544,14 @@ fn outcome(
     stop: Option<&'static str>,
     origin: &str,
 ) -> (Outcome, bool) {
-    let finished = file.is_some_and(ScrubFile::finished);
     let canceled = file.is_some_and(ScrubFile::canceled);
+    // btrfs-progs marks a device finished whenever its scrub returned: done only without an error.
+    let finished = file.is_some_and(ScrubFile::finished) && !canceled;
+    // `btrfs scrub` said why it failed (a cancel isn't a failure: it is told apart below).
+    let failure = exited
+        .filter(|e| !e.success && !e.message.is_empty())
+        .map(|e| e.message.clone())
+        .filter(|m| !m.to_lowercase().contains("cancel"));
     let errors = file.map_or_default(scrub_errors).0;
     let mut resume = false;
     let outcome = if finished {
@@ -539,6 +608,14 @@ fn outcome(
             level: Level::Notice,
             text: "Scrub stopped with the agent: it will be resumed".to_owned(),
             note: Some("Stopped with the agent".to_owned()),
+        }
+    } else if let Some(message) = failure {
+        Outcome {
+            status: "failed",
+            paused_by: None,
+            level: Level::Warning,
+            text: format!("Scrub failed: {message}"),
+            note: Some(message),
         }
     } else if canceled {
         Outcome {
@@ -690,11 +767,93 @@ mod tests {
         let (_, resume) = outcome(Some(&stopped), None, None, "manual");
         assert!(resume);
 
-        // Canceled by something else, or failed.
-        let (o, _) = outcome(Some(&stopped), Some(&failed()), None, "manual");
+        // Canceled by something else, or failed: btrfs-progs marks both canceled (and finished), `btrfs scrub`
+        // tells them apart.
+        let canceled = Exit {
+            success: false,
+            message: "scrub canceled for 00000000-0000-4000-8000-000000000001".to_owned(),
+        };
+        let (o, _) = outcome(Some(&stopped), Some(&canceled), None, "manual");
         assert_eq!(o.status, "canceled");
+        let (o, _) = outcome(Some(&file(true, true, 0)), Some(&canceled), None, "manual");
+        assert_eq!(o.status, "canceled");
+        let (o, _) = outcome(
+            Some(&file(true, true, 0)),
+            Some(&failed()),
+            None,
+            "schedule",
+        );
+        assert_eq!(o.status, "failed");
+        assert_eq!(o.note.as_deref(), Some("ERROR: scrub is already running"));
+        // Paused by Spindle, though btrfs-progs marks the device finished.
+        let (o, _) = outcome(
+            Some(&file(true, true, 0)),
+            Some(&canceled),
+            Some("schedule"),
+            "schedule",
+        );
+        assert_eq!(o.status, "paused");
         let (o, _) = outcome(None, Some(&failed()), None, "manual");
         assert_eq!(o.status, "failed");
         assert_eq!(o.note.as_deref(), Some("ERROR: scrub is already running"));
+    }
+
+    #[test]
+    fn scrubs_something_else_runs() {
+        // Updated at 2000.
+        assert_eq!(external_status(&file(true, false, 0), 2010), "finished");
+        assert_eq!(external_status(&file(true, true, 0), 2010), "canceled");
+        assert_eq!(external_status(&file(false, true, 0), 2010), "canceled");
+        assert_eq!(external_status(&file(false, false, 0), 2010), "running");
+        assert_eq!(
+            external_status(&file(false, false, 0), 2000 + STALE),
+            "interrupted"
+        );
+    }
+
+    #[tokio::test]
+    async fn only_whole_scrubs_count_as_run() {
+        let dir =
+            std::env::temp_dir().join(format!("spindle-scrub-{}-{}", std::process::id(), now()));
+        let pool = db::open(&dir.join("test.db")).await.unwrap();
+        sqlx::query!(
+            "INSERT INTO filesystems (id, fsid, first_seen, last_seen) VALUES (1, 'x', 0, 0)"
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let add = |started: i64, status: &'static str, done: i64, csum: i64| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query!(
+                    "INSERT INTO scrubs (filesystem_id, origin, started_at, status, bytes_total, bytes_done,
+                                         csum_errors)
+                     VALUES (1, 'schedule', ?, ?, 100, ?, ?)",
+                    started,
+                    status,
+                    done,
+                    csum
+                )
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+        };
+        assert_eq!(
+            latest_scrub(&pool, 1, Which::Completed).await.unwrap(),
+            None
+        );
+        // Done, with errors found: it counts.
+        add(100, "finished", 100, 3).await;
+        // Canceled halfway, and two that read nothing.
+        add(200, "canceled", 50, 0).await;
+        add(300, "failed", 0, 0).await;
+        add(400, "canceled", 0, 0).await;
+        let started = |w| {
+            let pool = pool.clone();
+            async move { latest_scrub(&pool, 1, w).await.unwrap().map(|(_, s)| s) }
+        };
+        assert_eq!(started(Which::Completed).await, Some(100));
+        assert_eq!(started(Which::Checked).await, Some(200));
     }
 }

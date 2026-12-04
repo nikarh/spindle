@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT status, message, failing_lba FROM self_tests WHERE pass_id = ?\n                     ORDER BY started_at DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "status",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "self_tests",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "message",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "self_tests",
+            "name": "message"
+          }
+        }
+      },
+      {
+        "name": "failing_lba",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "self_tests",
+            "name": "failing_lba"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "4c825f4cd83f1ea2c193bbfc5fe0b7c7e11b5803c347ce4b93e3dc9537a9fe66"
+}

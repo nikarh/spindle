@@ -17,8 +17,8 @@ use crate::smart::{self, Report, State, TestKind};
 
 /// How often a disk running a self-test is read, for its progress.
 const TEST_POLL: Duration = Duration::from_mins(5);
-/// How long a task that failed to start waits before the schedule tries it again.
-const RETRY: i64 = 6 * 3600;
+/// How long a task that failed to start, or a scrub that ended early, waits before the schedule tries it again.
+pub const RETRY: i64 = 6 * 3600;
 
 #[derive(Debug, Clone, Default)]
 pub struct Disk {

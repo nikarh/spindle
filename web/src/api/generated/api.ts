@@ -319,9 +319,14 @@ export type FilesystemSummary = { id: number, fsid: string, label: string, mount
  */
 used: number, present: boolean, level: Level, findings: Array<Finding>, 
 /**
- * The latest scrub, running or not.
+ * The latest scrub, running or not, however it ended.
  */
-scrub: Scrub | null, };
+scrub: Scrub | null, 
+/**
+ * The latest scrub that read the whole filesystem (errors found or not): its last scrub. Scrubs that failed,
+ * were canceled or interrupted don't count.
+ */
+completed: Scrub | null, };
 
 export type Finding = { level: Level, 
 /**
@@ -343,6 +348,23 @@ export type Ideal = "low" | "high" | "";
  */
 export type Kind = "media" | "link" | "mechanical" | "wear" | "temperature" | "info";
 
+/**
+ * The latest run of a planned task, or its latest start when that failed (more recent than any run).
+ */
+export type LastRun = { outcome: Outcome, 
+/**
+ * When it started, or failed to.
+ */
+at: number, finishedAt: number | null, 
+/**
+ * `false`: the schedule couldn't start it, and `message` says why.
+ */
+started: boolean, 
+/**
+ * What went wrong or what it found, in a line; empty when there is nothing to say.
+ */
+message: string, };
+
 export type Level = "ok" | "notice" | "warning" | "failing";
 
 export type Member = { devid: number, 
@@ -356,6 +378,8 @@ export type Meta = { name: string, description: string, kind: Kind, ideal: Ideal
  * Scrutiny counts it as critical: it predicts failure on its own.
  */
 critical: boolean, display: Display, unit: string | null, thresholds: Array<Threshold>, };
+
+export type Outcome = "running" | "paused" | "passed" | "failed" | "stopped";
 
 /**
  * The start page: every disk and filesystem, and what is planned.
@@ -401,7 +425,11 @@ note: string | null,
 /**
  * Why it waits although due (another test, a scrub, the disk is asleep...).
  */
-waiting: string | null, };
+waiting: string | null, 
+/**
+ * How its latest run went, scheduled or not; `null`: it never ran.
+ */
+lastRun: LastRun | null, };
 
 export type Scrub = { id: number, 
 /**

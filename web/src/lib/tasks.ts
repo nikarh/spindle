@@ -37,25 +37,40 @@ export function plannedWhen(p: Planned, now: number): string {
   return relative(p.next, now)
 }
 
-/** The latest scrub of a filesystem, in one line. */
+function scrubResult(s: Scrub): string {
+  const errors = scrubErrorCount(s)
+  if (errors === 0) return 'no errors'
+  if (s.errors.uncorrectableErrors > 0)
+    return `${String(errors)} errors, ${String(s.errors.uncorrectableErrors)} not repaired`
+  return `${String(errors)} errors, all repaired`
+}
+
+/** How far a scrub that ended early got: "37% read", "read nothing". */
+export function scrubRead(s: Scrub): string {
+  if (s.bytesDone === 0) return 'read nothing'
+  if (s.bytesTotal === 0) return 'read some'
+  return `${String(Math.min(100, Math.floor((s.bytesDone * 100) / s.bytesTotal)))}% read`
+}
+
+/** The latest scrub of a filesystem, in one line: one that ended early (failed, canceled) isn't taken for the last
+ * scrub, which is the last one that read everything. */
 export function scrubLine(fs: FilesystemSummary, now: number): string {
   const s = fs.scrub
+  const done = fs.completed
   if (s === null) return 'Never scrubbed'
-  const done =
+  const progress =
     s.bytesTotal > 0
       ? `, ${String(Math.min(100, Math.floor((s.bytesDone * 100) / s.bytesTotal)))}% done`
       : ''
-  if (s.status === 'running') return `Scrubbing since ${relative(s.startedAt, now)}${done}`
+  if (s.status === 'running') return `Scrubbing since ${relative(s.startedAt, now)}${progress}`
   if (s.status === 'paused')
-    return s.pausedBy === 'user' ? `Scrub paused${done}` : `Scrub paused until its hours${done}`
-  const errors = scrubErrorCount(s)
-  const at = relative(s.finishedAt ?? s.startedAt, now)
-  let result: string
-  if (s.status === 'finished') {
-    if (errors === 0) result = 'no errors'
-    else if (s.errors.uncorrectableErrors > 0)
-      result = `${String(errors)} errors, ${String(s.errors.uncorrectableErrors)} not repaired`
-    else result = `${String(errors)} errors, all repaired`
-  } else result = s.status
-  return `Scrubbed ${at}: ${result}`
+    return s.pausedBy === 'user'
+      ? `Scrub paused${progress}`
+      : `Scrub paused until its hours${progress}`
+  const last =
+    done === null
+      ? 'never scrubbed through'
+      : `scrubbed ${relative(done.finishedAt ?? done.startedAt, now)}: ${scrubResult(done)}`
+  if (done !== null && done.id === s.id) return last.charAt(0).toUpperCase() + last.slice(1)
+  return `Scrub ${s.status} ${relative(s.finishedAt ?? s.startedAt, now)}, ${scrubRead(s)} · ${last}`
 }

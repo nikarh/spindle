@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO start_failures (task, device_id, filesystem_id, ts, message) VALUES (?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "820b130eab4c4c1113255720bde84f62e2f2895f3600849039a083b52bfc1abf"
+}

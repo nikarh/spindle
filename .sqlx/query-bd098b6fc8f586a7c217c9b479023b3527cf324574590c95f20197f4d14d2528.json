@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT started_at, bytes_done, bytes_total FROM scrubs WHERE filesystem_id = ?\n                 ORDER BY started_at DESC LIMIT 1",
+  "query": "SELECT started_at, finished_at, status, bytes_done, bytes_total FROM scrubs WHERE filesystem_id = ?\n                 ORDER BY started_at DESC LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -15,8 +15,30 @@
         }
       },
       {
-        "name": "bytes_done",
+        "name": "finished_at",
         "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "finished_at"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scrubs",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "bytes_done",
+        "ordinal": 3,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -27,7 +49,7 @@
       },
       {
         "name": "bytes_total",
-        "ordinal": 2,
+        "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -42,9 +64,11 @@
     },
     "nullable": [
       false,
+      true,
+      false,
       false,
       false
     ]
   },
-  "hash": "f6362563610accb257a80b3394514c852edc885f4ede244ab23755ffc4061351"
+  "hash": "bd098b6fc8f586a7c217c9b479023b3527cf324574590c95f20197f4d14d2528"
 }
