@@ -93,6 +93,13 @@ export function span(seconds: number): string {
   return `${String(Math.round(seconds / 60))} min`
 }
 
+/** How far a scrub, test or pass got, the same everywhere: rounded down to one decimal (never 100% before it is), without
+ * a trailing ".0": "0.3%", "16.4%", "10%". */
+export function progress(value: number): string {
+  const tenths = Math.floor(Math.min(100, Math.max(0, value)) * 10) / 10
+  return `${Number.isInteger(tenths) ? String(tenths) : tenths.toFixed(1)}%`
+}
+
 export function percent(fraction: number): string {
   return `${(fraction * 100).toFixed(fraction < 0.1 ? 1 : 0)}%`
 }

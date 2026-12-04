@@ -1,5 +1,5 @@
 import type { FilesystemSummary, Planned, Scrub } from '../api/generated/api'
-import { relative } from './format'
+import { progress, relative } from './format'
 
 export function scrubErrorCount(scrub: Scrub): number {
   const e = scrub.errors
@@ -28,8 +28,8 @@ export function taskLabel(task: string): string {
 /** When a planned task runs, in words. */
 /** How far a planned task has got: a long test's is the whole disk, not the slice running now. */
 function progressText(p: Planned): string {
-  const percent = String(p.progress ?? 0)
-  return p.task === 'long' ? `${percent}% of the disk read` : `${percent}% done`
+  const done = progress(p.progress ?? 0)
+  return p.task === 'long' ? `${done} of the disk read` : `${done} done`
 }
 
 export function plannedWhen(p: Planned, now: number): string {
@@ -56,7 +56,7 @@ export function plannedShort(
       when:
         p.progress === null
           ? 'running'
-          : `running, ${String(p.progress)}%${p.task === 'long' ? ' of disk' : ''}`,
+          : `running, ${progress(p.progress)}${p.task === 'long' ? ' of disk' : ''}`,
       why: null,
       done: null,
     }
@@ -85,28 +85,24 @@ function scrubResult(s: Scrub): string {
 export function scrubRead(s: Scrub): string {
   if (s.bytesDone === 0) return 'read nothing'
   if (s.bytesTotal === 0) return 'read some'
-  return `${String(Math.min(100, Math.floor((s.bytesDone * 100) / s.bytesTotal)))}% read`
+  return `${progress((s.bytesDone * 100) / s.bytesTotal)} read`
 }
 
 /** The latest scrub of a filesystem, in one line: one that ended early (failed, canceled) isn't taken for the last
  * scrub, which is the last one that read everything. */
 export function scrubLine(fs: FilesystemSummary, now: number): string {
   const s = fs.scrub
-  const done = fs.completed
+  const completed = fs.completed
   if (s === null) return 'Never scrubbed'
-  const progress =
-    s.bytesTotal > 0
-      ? `, ${String(Math.min(100, Math.floor((s.bytesDone * 100) / s.bytesTotal)))}% done`
-      : ''
-  if (s.status === 'running') return `Scrubbing since ${relative(s.startedAt, now)}${progress}`
+  const done = s.bytesTotal > 0 ? `, ${progress((s.bytesDone * 100) / s.bytesTotal)} done` : ''
+  if (s.status === 'running') return `Scrubbing since ${relative(s.startedAt, now)}${done}`
   if (s.status === 'paused')
-    return s.pausedBy === 'user'
-      ? `Scrub paused${progress}`
-      : `Scrub paused until its hours${progress}`
+    return s.pausedBy === 'user' ? `Scrub paused${done}` : `Scrub paused until its hours${done}`
   const last =
-    done === null
+    completed === null
       ? 'never scrubbed through'
-      : `scrubbed ${relative(done.finishedAt ?? done.startedAt, now)}: ${scrubResult(done)}`
-  if (done !== null && done.id === s.id) return last.charAt(0).toUpperCase() + last.slice(1)
+      : `scrubbed ${relative(completed.finishedAt ?? completed.startedAt, now)}: ${scrubResult(completed)}`
+  if (completed !== null && completed.id === s.id)
+    return last.charAt(0).toUpperCase() + last.slice(1)
   return `Scrub ${s.status} ${relative(s.finishedAt ?? s.startedAt, now)}, ${scrubRead(s)} · ${last}`
 }

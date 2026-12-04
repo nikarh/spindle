@@ -28,7 +28,7 @@ import {
   type Tone,
 } from '../components/ui'
 import { attributeNote } from '../lib/backblaze'
-import { bytes, count, date, dateTime, hours, percent, relative } from '../lib/format'
+import { bytes, count, date, dateTime, hours, percent, progress, relative } from '../lib/format'
 import { filesystemHref } from '../lib/router'
 import { useNow } from '../lib/useNow'
 import { taskLabel } from '../lib/tasks'
@@ -384,7 +384,7 @@ function Actions({ detail }: { detail: DeviceDetail }) {
               resumePass.mutate({ id: d.id })
             }}
           >
-            Resume long pass{pass.percent === null ? '' : ` (${String(pass.percent)}% read)`}
+            Resume long pass{pass.percent === null ? '' : ` (${progress(pass.percent)} read)`}
           </Button>
         )}
         {d.test === null ? (
@@ -425,7 +425,7 @@ function Actions({ detail }: { detail: DeviceDetail }) {
           >
             <p>
               {d.test.kind === 'long'
-                ? `A long self-test can’t go on where it stopped: the next one reads the disk from the start${running?.percent == null || running.percent === 0 ? '' : `, and the ${String(running.percent)}% read so far is lost`}.`
+                ? `A long self-test can’t go on where it stopped: the next one reads the disk from the start${running?.percent == null || running.percent === 0 ? '' : `, and the ${progress(running.percent)} read so far is lost`}.`
                 : d.test.kind === 'selective'
                   ? 'The long pass keeps what it has read: the next slice starts where this one got to.'
                   : 'It is recorded as aborted.'}

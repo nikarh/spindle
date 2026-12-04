@@ -13,6 +13,17 @@ fn long_test(kind: &str) -> bool {
     matches!(kind, "long" | "selective" | "unknown")
 }
 
+/// A percentage as the UI shows it (`web/src/lib/format.ts`, `progress`): rounded down to one decimal, without a
+/// trailing `.0`: 0.3, 16.4, 10.
+fn one_decimal(percent: f64) -> String {
+    let tenths = (percent * 10.0).floor() / 10.0;
+    if tenths.fract() == 0.0 {
+        format!("{tenths:.0}")
+    } else {
+        format!("{tenths:.1}")
+    }
+}
+
 fn names(disks: &[&JobDisk]) -> String {
     let names: Vec<&str> = disks.iter().map(|d| d.name.as_str()).collect();
     match names.as_slice() {
@@ -27,7 +38,7 @@ fn names(disks: &[&JobDisk]) -> String {
 fn describe(job: &Job, on: &[&JobDisk]) -> String {
     let done = job
         .percent
-        .map_or_else(String::new, |p| format!(", {p}% done"));
+        .map_or_else(String::new, |p| format!(", {}% done", one_decimal(p)));
     let subject = &job.subject;
     match job.kind.as_str() {
         "scrub" if on.is_empty() => format!("{subject} is being scrubbed{done}"),
@@ -76,13 +87,9 @@ impl App {
             .into_iter()
             .map(|p| {
                 let sector_bytes = p.capacity / p.sectors.max(1);
-                #[allow(
-                    clippy::cast_possible_truncation,
-                    clippy::cast_precision_loss,
-                    reason = "a percentage"
-                )]
+                #[allow(clippy::cast_precision_loss, reason = "a percentage")]
                 let percent =
-                    (p.next_lba as f64 * 100.0 / p.sectors.max(1) as f64).clamp(0.0, 100.0) as i64;
+                    (p.next_lba as f64 * 100.0 / p.sectors.max(1) as f64).clamp(0.0, 100.0);
                 Job {
                     kind: "pass".to_owned(),
                     device_id: Some(p.device_id),
@@ -119,14 +126,9 @@ impl App {
         .fetch_all(&self.pool)
         .await?;
         for s in scrubs {
-            #[allow(
-                clippy::cast_possible_truncation,
-                clippy::cast_precision_loss,
-                reason = "a percentage"
-            )]
-            let percent = (s.bytes_total > 0).then(|| {
-                (s.bytes_done as f64 * 100.0 / s.bytes_total as f64).clamp(0.0, 100.0) as i64
-            });
+            #[allow(clippy::cast_precision_loss, reason = "a percentage")]
+            let percent = (s.bytes_total > 0)
+                .then(|| (s.bytes_done as f64 * 100.0 / s.bytes_total as f64).clamp(0.0, 100.0));
             jobs.push(Job {
                 kind: "scrub".to_owned(),
                 device_id: None,
@@ -231,10 +233,10 @@ impl App {
                 origin: t.origin,
                 started_at: t.started_at,
                 paused_by: None,
-                percent: progress
-                    .as_ref()
-                    .map(|p| p.percent)
-                    .or_else(|| t.remaining.map(|r| (100 - r).clamp(0, 100))),
+                percent: progress.as_ref().map(|p| p.percent).or_else(|| {
+                    t.remaining
+                        .map(|r| f64::from(u8::try_from((100 - r).clamp(0, 100)).unwrap_or(0)))
+                }),
                 bytes_done: progress.as_ref().map_or(0, |p| p.bytes_done),
                 bytes_total: progress.as_ref().map_or(0, |p| p.bytes_total),
                 first_lba: t.first_lba,
@@ -286,7 +288,7 @@ fn members_of(json: &str) -> Vec<JobDisk> {
 /// How far a selective self-test has read its sectors `first..=last`, from the stretch the disk reads now: exact,
 /// where the disk's percentage is in tens.
 struct Progress {
-    percent: i64,
+    percent: f64,
     /// Bytes, when the sector size is known (0 otherwise).
     bytes_done: i64,
     bytes_total: i64,
@@ -307,7 +309,8 @@ impl Progress {
         let done = position - first;
         let sector = sector_bytes.filter(|b| *b > 0).unwrap_or(0);
         Some(Self {
-            percent: i64::try_from(i128::from(done) * 100 / i128::from(total)).unwrap_or(0),
+            #[allow(clippy::cast_precision_loss, reason = "a percentage")]
+            percent: (done as f64 * 100.0 / total as f64).clamp(0.0, 100.0),
             bytes_done: done.saturating_mul(sector),
             bytes_total: total.saturating_mul(sector),
         })
@@ -341,7 +344,7 @@ mod tests {
             origin: "manual".to_owned(),
             started_at: 0,
             paused_by: None,
-            percent: Some(42),
+            percent: Some(42.0),
             bytes_done: 0,
             bytes_total: 0,
             first_lba: None,
@@ -396,12 +399,23 @@ mod tests {
 
 #[cfg(test)]
 mod progress_tests {
-    use super::Progress;
+    use super::{Progress, one_decimal};
+
+    #[test]
+    fn percentages_to_one_decimal() {
+        assert_eq!(one_decimal(0.0), "0");
+        assert_eq!(one_decimal(0.34), "0.3");
+        assert_eq!(one_decimal(16.49), "16.4");
+        assert_eq!(one_decimal(10.0), "10");
+        // Never 100 before it is.
+        assert_eq!(one_decimal(99.99), "99.9");
+        assert_eq!(one_decimal(100.0), "100");
+    }
 
     #[test]
     fn progress_of_a_slice() {
         let p = Progress::of(Some(0), Some(2_447_117_321), Some(1_188_906_416), Some(512)).unwrap();
-        assert_eq!(p.percent, 48);
+        assert!((p.percent - 48.583).abs() < 0.001);
         assert_eq!(p.bytes_done, 1_188_906_416 * 512);
         assert_eq!(p.bytes_total, 2_447_117_322 * 512);
         assert!(Progress::of(Some(10), Some(20), Some(30), Some(512)).is_none());

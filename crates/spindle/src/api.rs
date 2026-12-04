@@ -214,7 +214,7 @@ pub struct Overview {
 }
 
 /// A scrub that runs or is paused, a self-test that runs, or a long pass between its slices.
-#[derive(Debug, Serialize, Clone, PartialEq, Eq)]
+#[derive(Debug, Serialize, Clone, PartialEq)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
 #[serde(rename_all = "camelCase")]
 pub struct Job {
@@ -233,8 +233,9 @@ pub struct Job {
     pub started_at: i64,
     /// A paused scrub: who paused it, `schedule` (its hours ended) or `user`.
     pub paused_by: Option<String>,
-    /// Percent done, as far as known.
-    pub percent: Option<i64>,
+    /// Percent done, as far as known: exact from bytes or sectors read (a scrub, a slice, a long pass), in the disk's
+    /// steps of ten for a whole long or short self-test. The UI shows it to one decimal.
+    pub percent: Option<f64>,
     /// A scrub's bytes read and to read.
     pub bytes_done: i64,
     pub bytes_total: i64,
@@ -702,8 +703,8 @@ pub struct Planned {
     pub running: bool,
     /// A scrub paused (until its next hours, or from the UI), or a long pass between slices.
     pub paused: bool,
-    /// Percent done of a scrub or long pass under way.
-    pub progress: Option<i64>,
+    /// Percent done of a scrub or long pass under way, exact (the UI shows it to one decimal).
+    pub progress: Option<f64>,
     /// How it runs, when that needs saying: "In slices over about 4 days".
     pub note: Option<String>,
     /// Why it waits although due (another test, a scrub, the disk is asleep...).

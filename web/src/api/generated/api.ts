@@ -374,7 +374,8 @@ origin: string, startedAt: number,
  */
 pausedBy: string | null, 
 /**
- * Percent done, as far as known.
+ * Percent done, as far as known: exact from bytes or sectors read (a scrub, a slice, a long pass), in the disk's
+ * steps of ten for a whole long or short self-test. The UI shows it to one decimal.
  */
 percent: number | null, 
 /**
@@ -476,7 +477,7 @@ next: number, running: boolean,
  */
 paused: boolean, 
 /**
- * Percent done of a scrub or long pass under way.
+ * Percent done of a scrub or long pass under way, exact (the UI shows it to one decimal).
  */
 progress: number | null, 
 /**

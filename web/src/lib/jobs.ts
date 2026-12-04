@@ -2,6 +2,7 @@
 // buttons with the reason before a click rather than after it.
 
 import type { Job, JobDisk } from '../api/generated/api'
+import { progress } from './format'
 
 function names(disks: JobDisk[]): string {
   const n = disks.map((d) => d.name)
@@ -11,7 +12,7 @@ function names(disks: JobDisk[]): string {
 
 /** A running job in words: "sda runs a long self-test, 42% done". */
 export function describe(job: Job, on: JobDisk[] = []): string {
-  const done = job.percent === null ? '' : `, ${String(job.percent)}% done`
+  const done = job.percent === null ? '' : `, ${progress(job.percent)} done`
   switch (job.kind) {
     case 'scrub':
       return on.length === 0

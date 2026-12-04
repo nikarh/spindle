@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 
 import type { Scrub } from '../api/generated/api'
 import { cx } from '../lib/cx'
-import { bytes, percent, relative } from '../lib/format'
+import { bytes, progress, relative } from '../lib/format'
 import classes from './ui.module.css'
 
 export function Section({
@@ -187,7 +187,7 @@ export function ScrubProgress({ scrub, now }: { scrub: Scrub; now: number }) {
       <Progress value={fraction * 100} color="oxide" size="sm" animated />
       <div className={classes.progressText}>
         <span className="num">
-          {percent(fraction)} · {bytes(scrub.bytesDone)} of {bytes(scrub.bytesTotal)}
+          {progress(fraction * 100)} · {bytes(scrub.bytesDone)} of {bytes(scrub.bytesTotal)}
         </span>
         {eta !== null && eta > now / 1000 + 60 && <span>done {relative(eta, now)}</span>}
       </div>

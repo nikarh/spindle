@@ -765,13 +765,10 @@ impl App {
             } else {
                 0
             };
-            #[allow(
-                clippy::cast_possible_truncation,
-                clippy::cast_precision_loss,
-                reason = "a percentage"
-            )]
+            #[allow(clippy::cast_precision_loss, reason = "a percentage")]
             let progress = pass.as_ref().map(|p| {
-                (p.next_lba.max(position) as f64 * 100.0 / p.sectors.max(1) as f64) as i64
+                (p.next_lba.max(position) as f64 * 100.0 / p.sectors.max(1) as f64)
+                    .clamp(0.0, 100.0)
             });
             out.push(Item {
                 planned: Planned {
@@ -825,16 +822,12 @@ impl App {
                     .and_then(|l| l.finished_at);
                 ended_early.map_or(due, |at| due.max(at + crate::app::RETRY))
             };
-            #[allow(
-                clippy::cast_possible_truncation,
-                clippy::cast_precision_loss,
-                reason = "a percentage"
-            )]
+            #[allow(clippy::cast_precision_loss, reason = "a percentage")]
             let progress = latest
                 .as_ref()
                 .filter(|_| running || paused.is_some())
                 .map(|l| {
-                    (l.bytes_done as f64 * 100.0 / l.bytes_total.max(1) as f64).min(100.0) as i64
+                    (l.bytes_done as f64 * 100.0 / l.bytes_total.max(1) as f64).clamp(0.0, 100.0)
                 });
             let waiting = if running {
                 None

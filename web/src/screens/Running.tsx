@@ -14,7 +14,7 @@ import type { Job } from '../api/generated/api'
 import { useAction } from '../api/hooks'
 import { ConfirmButton } from '../components/Confirm'
 import { Section } from '../components/ui'
-import { bytes, relative, when } from '../lib/format'
+import { bytes, progress, relative, when } from '../lib/format'
 import { capitalize, overlap } from '../lib/jobs'
 import { diskHref, filesystemHref } from '../lib/router'
 import { taskLabel } from '../lib/tasks'
@@ -93,7 +93,7 @@ function ScrubActions({ job, jobs }: { job: Job; jobs: Job[] }) {
       >
         <p>
           It stops for good
-          {job.percent === null ? '' : ` at ${String(job.percent)}%`}: the next scrub reads
+          {job.percent === null ? '' : ` at ${progress(job.percent)}`}: the next scrub reads
           everything again from the start, and this one doesn&rsquo;t count as a scrub.
         </p>
         {job.origin !== 'external' && !paused && <p>Pause keeps its place instead.</p>}
@@ -135,7 +135,7 @@ function PassActions({ job, jobs }: { job: Job; jobs: Job[] }) {
 function abortText(job: Job): string {
   switch (job.kind) {
     case 'long':
-      return `A long self-test can’t go on where it stopped: the next one reads the disk from the start${job.percent === null || job.percent === 0 ? '' : `, and the ${String(job.percent)}% read so far is lost`}.`
+      return `A long self-test can’t go on where it stopped: the next one reads the disk from the start${job.percent === null || job.percent === 0 ? '' : `, and the ${progress(job.percent)} read so far is lost`}.`
     case 'selective':
       return 'The long pass keeps what it has read: the next slice starts where this one got to.'
     default:
@@ -217,7 +217,7 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
             {state}
             {job.percent === null
               ? ''
-              : `, ${String(job.percent)}% ${job.kind === 'selective' ? 'of this slice' : pass ? 'of the disk read' : 'done'}`}
+              : `, ${progress(job.percent)} ${job.kind === 'selective' ? 'of this slice' : pass ? 'of the disk read' : 'done'}`}
           </span>
           {job.bytesTotal > 0 && (
             <span>

@@ -1,10 +1,10 @@
 import { IconTemperature } from '@tabler/icons-react'
 
-import type { DeviceSummary, FilesystemSummary, Planned } from '../api/generated/api'
+import type { DeviceSummary, FilesystemSummary, Job, Planned } from '../api/generated/api'
 import { useOverview } from '../api/hooks'
 import { Findings, LevelBadge } from '../components/Status'
 import { ByWidth, Empty, Failed, Loading, Rows, ScrubProgress, Section } from '../components/ui'
-import { bytes, hours, percent } from '../lib/format'
+import { bytes, hours, progress } from '../lib/format'
 import { diskHref, filesystemHref, href } from '../lib/router'
 import { useNow } from '../lib/useNow'
 import { plannedWhen, scrubLine, taskLabel } from '../lib/tasks'
@@ -14,17 +14,18 @@ import { PlannedRow } from './Schedule'
 import { cx } from '../lib/cx'
 import classes from './screens.module.css'
 
-function testLine(d: DeviceSummary): string | null {
+function testLine(d: DeviceSummary, job: Job | undefined): string | null {
   const t = d.test
   if (t === null) return null
   // Asleep, the disk isn't read: what it said last isn't how far the test is.
   if (d.state === 'standby') return `${taskLabel(t.kind)} running; result when the disk wakes`
-  const left = t.remaining === null ? '' : `, ${percent(t.remaining / 100)} left`
-  return `${taskLabel(t.kind)} running${left}`
+  // As Running now says it: exact for a slice, in the disk's steps otherwise.
+  const done = job?.percent == null ? '' : `, ${progress(job.percent)} done`
+  return `${taskLabel(t.kind)} running${done}`
 }
 
-function DiskCard({ disk }: { disk: DeviceSummary }) {
-  const test = testLine(disk)
+function DiskCard({ disk, job }: { disk: DeviceSummary; job: Job | undefined }) {
+  const test = testLine(disk, job)
   const facts = [
     disk.capacity > 0 ? bytes(disk.capacity) : null,
     disk.rotation === 0 ? 'SSD' : disk.rotation === null ? null : `${String(disk.rotation)} rpm`,
@@ -158,7 +159,11 @@ export function Overview() {
         ) : (
           <div className={classes.cards}>
             {devices.map((d) => (
-              <DiskCard key={d.id} disk={d} />
+              <DiskCard
+                key={d.id}
+                disk={d}
+                job={jobs.find((j) => j.deviceId === d.id && j.kind !== 'pass')}
+              />
             ))}
           </div>
         )}
