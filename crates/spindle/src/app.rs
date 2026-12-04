@@ -13,11 +13,16 @@ use crate::agent::{Agent, Filesystem};
 use crate::config::Config;
 use crate::db::{self, now};
 use crate::health::Level;
+use crate::notify::{self, Notifier};
 use crate::smart::{self, Report, State, TestKind};
 
 /// How often a disk running a self-test is read, for its progress.
 /// How often a running self-test's progress is read (only that, not the whole report).
 const PROGRESS_POLL: Duration = Duration::from_secs(5);
+/// How long the agent may be out of reach before a notification says so: longer than it takes to restart.
+const AGENT_GRACE: i64 = 120;
+/// How often whether the agent is reached is checked, for notifications.
+const AGENT_CHECK: Duration = Duration::from_secs(15);
 /// How long a task that failed to start, or a scrub that ended early, waits before the schedule tries it again.
 pub const RETRY: i64 = 6 * 3600;
 
@@ -70,6 +75,7 @@ pub struct App {
     pub agent: Agent,
     pub host: String,
     pub runtime: Mutex<Runtime>,
+    pub notifier: Notifier,
     changed: watch::Sender<u64>,
     wake: Notify,
 }
@@ -84,7 +90,7 @@ fn test_name(kind: &str) -> String {
     }
 }
 
-fn hostname() -> String {
+pub fn hostname() -> String {
     std::env::var("SPINDLE_HOST")
         .ok()
         .filter(|h| !h.trim().is_empty())
@@ -93,13 +99,25 @@ fn hostname() -> String {
 }
 
 impl App {
-    pub fn new(config: Config, pool: SqlitePool) -> Arc<Self> {
+    pub fn new(config: Config, pool: SqlitePool, notify: Option<notify::Settings>) -> Arc<Self> {
+        let host = hostname();
+        let notifier = Notifier::start(notify, &host);
+        Self::with_notifier(config, pool, host, notifier)
+    }
+
+    pub fn with_notifier(
+        config: Config,
+        pool: SqlitePool,
+        host: String,
+        notifier: Notifier,
+    ) -> Arc<Self> {
         Arc::new(Self {
             agent: Agent::new(config.agent.clone()),
             config,
             pool,
-            host: hostname(),
+            host,
             runtime: Mutex::default(),
+            notifier,
             changed: watch::Sender::new(0),
             wake: Notify::new(),
         })
@@ -133,6 +151,36 @@ impl App {
         tokio::spawn(async move { schedule.schedule_loop().await });
         let progress = Arc::clone(self);
         tokio::spawn(async move { progress.progress_loop().await });
+        let agent = Arc::clone(self);
+        tokio::spawn(async move { agent.agent_loop().await });
+    }
+
+    /// Notifies when the agent has been out of reach for longer than [`AGENT_GRACE`], and when it answers again.
+    async fn agent_loop(self: Arc<Self>) {
+        // Since when the agent was out of reach, when that was notified.
+        let mut notified: Option<i64> = None;
+        loop {
+            tokio::time::sleep(AGENT_CHECK).await;
+            let since = self.agent.status().since;
+            match (since, notified) {
+                (Some(since), None) if now() - since >= AGENT_GRACE => {
+                    // Nothing may have called it since: ask, so that an agent back from a restart isn't taken for
+                    // one that is gone.
+                    let _ = self.agent.inventory().await;
+                    let status = self.agent.status();
+                    if let (Some(since), Some(problem)) = (status.since, status.problem) {
+                        self.notifier
+                            .send(&agent_unreachable(&problem, now() - since));
+                        notified = Some(since);
+                    }
+                }
+                (None, Some(since)) => {
+                    self.notifier.send(&agent_back(now() - since));
+                    notified = None;
+                }
+                _ => {}
+            }
+        }
     }
 
     /// While a self-test runs, reads how far it has got every few seconds; when one ends, reads the disks at once to
@@ -951,6 +999,28 @@ impl App {
             .failed
             .get(&(task.to_owned(), id))
             .is_some_and(|at| ts - at < RETRY)
+    }
+}
+
+fn agent_unreachable(problem: &crate::api::AgentProblem, for_secs: i64) -> notify::Notification {
+    notify::Notification {
+        kind: notify::Kind::Error,
+        problem: true,
+        title: "Spindle can't reach its agent".to_owned(),
+        message: format!("For {}: {}", notify::duration(for_secs), problem.hint),
+        tag: "electric_plug",
+        target: notify::Target::Overview,
+    }
+}
+
+fn agent_back(after_secs: i64) -> notify::Notification {
+    notify::Notification {
+        kind: notify::Kind::Recovered,
+        problem: false,
+        title: "Spindle reaches its agent again".to_owned(),
+        message: format!("After {} out of reach.", notify::duration(after_secs)),
+        tag: "white_check_mark",
+        target: notify::Target::Overview,
     }
 }
 

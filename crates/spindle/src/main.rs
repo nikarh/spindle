@@ -17,6 +17,7 @@ mod health;
 mod import;
 mod jobs;
 mod metadata;
+mod notify;
 mod rpc;
 mod run;
 mod schedule;
@@ -37,6 +38,7 @@ Usage:
   spindle import-scrutiny [--config <path>] <summary.json> <bucket.csv>...
                                              Scrutiny's history: its GET /api/summary answer and InfluxDB's CSV
                                              answers for its buckets (see the README)
+  spindle notify-test [--config <path>]       send a test notification to the configured ntfy server
   spindle --version
 
 Options:
@@ -56,6 +58,7 @@ fn main() -> ExitCode {
     }
     match args.subcommand() {
         Ok(Some(command)) if command == "import-scrutiny" => import_command(args),
+        Ok(Some(command)) if command == "notify-test" => notify_test(args),
         Ok(Some(command)) if command == "healthcheck" => {
             let address = args
                 .opt_value_from_str("--address")
@@ -158,7 +161,48 @@ fn server(mut args: pico_args::Arguments) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    finish(runtime().and_then(|r| r.block_on(run::run(config, gate))))
+    let notify = match notify::Settings::from_config(&config.notify) {
+        Ok(notify) => notify,
+        Err(e) => {
+            tracing::error!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    finish(runtime().and_then(|r| r.block_on(run::run(config, gate, notify))))
+}
+
+fn notify_test(mut args: pico_args::Arguments) -> ExitCode {
+    let path = config_path(&mut args);
+    let rest = args.finish();
+    if !rest.is_empty() {
+        let _ = writeln!(
+            std::io::stderr(),
+            "unexpected arguments: {rest:?}\n\n{HELP}"
+        );
+        return ExitCode::FAILURE;
+    }
+    logging();
+    let result = config::Config::load(&path).and_then(|mut config| {
+        config.apply_env();
+        let settings = notify::Settings::from_config(&config.notify)?
+            .ok_or("Notifications are off: set notify.url (or $SPINDLE_NOTIFY_URL)")?;
+        let host = app::hostname();
+        let message = settings
+            .message(&notify::test_notification(), &host)
+            .ok_or("Not sent")?;
+        let client = notify::Client::new(&settings, Vec::new());
+        runtime()?
+            .block_on(client.post(&message))
+            .map_err(|e| format!("{}: {e}", settings.url()))?;
+        let _ = writeln!(
+            std::io::stdout(),
+            "Sent to topic {} of {}",
+            settings.topic(),
+            settings.url()
+        );
+        Ok(())
+    });
+    finish(result)
 }
 
 fn import_command(mut args: pico_args::Arguments) -> ExitCode {

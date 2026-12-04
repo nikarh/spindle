@@ -22,6 +22,7 @@ pub struct Config {
     pub tests: Tests,
     pub scrub: Scrub,
     pub health: Health,
+    pub notify: Notify,
     /// Settings of single disks, by WWN ident (`wwn-0x…`), serial number or kernel name (`sda`), tried in that order.
     pub disks: BTreeMap<String, DiskSettings>,
     /// Settings of single btrfs filesystems, by label or fsid.
@@ -39,6 +40,7 @@ impl Default for Config {
             tests: Tests::default(),
             scrub: Scrub::default(),
             health: Health::default(),
+            notify: Notify::default(),
             disks: BTreeMap::new(),
             filesystems: BTreeMap::new(),
         }
@@ -166,6 +168,117 @@ impl Default for Health {
         Self {
             recent: Duration::from_hours(30 * DAY),
         }
+    }
+}
+
+/// Notifications through an ntfy server. Without `url` none are sent.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Notify {
+    /// The ntfy server (`https://ntfy.example.org`, `http://ntfy`). `$SPINDLE_NOTIFY_URL` replaces it.
+    pub url: Option<String>,
+    /// The topic messages go to. `$SPINDLE_NOTIFY_TOPIC` replaces it.
+    pub topic: String,
+    /// An access token, sent as `Authorization: Bearer`. `$SPINDLE_NOTIFY_TOKEN` replaces it.
+    pub token: Option<String>,
+    /// A file holding the access token (a secret's). `$SPINDLE_NOTIFY_TOKEN_FILE` replaces it.
+    pub token_file: Option<PathBuf>,
+    /// Spindle's address as its users open it: a message opens the page of its disk or filesystem.
+    /// `$SPINDLE_NOTIFY_LINK` replaces it.
+    pub link: Option<String>,
+    /// Problems: a disk's status getting worse, a counter rising, a self-test or scrub that fails or finds errors,
+    /// the agent out of reach.
+    pub errors: bool,
+    /// Self-tests (short, long, slices of a long pass): when they start, finish, both, or `off`.
+    pub tests: Phases,
+    /// Scrubs: when they start, finish, both, or `off`.
+    pub scrubs: Phases,
+    /// The ntfy priority of problems, and of a test or scrub that finished with one.
+    pub error_priority: Priority,
+    /// The priority of a test or scrub that started.
+    pub start_priority: Priority,
+    /// The priority of a test or scrub that finished without a problem.
+    pub finish_priority: Priority,
+}
+
+impl Default for Notify {
+    fn default() -> Self {
+        Self {
+            url: None,
+            topic: "spindle".to_owned(),
+            token: None,
+            token_file: None,
+            link: None,
+            errors: true,
+            tests: Phases::Both,
+            scrubs: Phases::Both,
+            error_priority: Priority(4),
+            start_priority: Priority(2),
+            finish_priority: Priority(3),
+        }
+    }
+}
+
+/// Which ends of a task are notified.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phases {
+    Both,
+    Start,
+    Finish,
+    Off,
+}
+
+impl Phases {
+    pub fn start(self) -> bool {
+        matches!(self, Self::Both | Self::Start)
+    }
+
+    pub fn finish(self) -> bool {
+        matches!(self, Self::Both | Self::Finish)
+    }
+}
+
+/// An ntfy priority, 1 to 5: `min`, `low`, `default`, `high`, `max` (or `urgent`), or the number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Priority(pub u8);
+
+impl<'de> Deserialize<'de> for Priority {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl serde::de::Visitor<'_> for Visitor {
+            type Value = Priority;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a priority: min, low, default, high, max, or 1 to 5")
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, n: i64) -> Result<Priority, E> {
+                u8::try_from(n)
+                    .ok()
+                    .filter(|n| (1..=5).contains(n))
+                    .map(Priority)
+                    .ok_or_else(|| E::custom(format!("{n}: a priority is 1 to 5")))
+            }
+
+            fn visit_str<E: serde::de::Error>(self, s: &str) -> Result<Priority, E> {
+                let n = match s.trim() {
+                    "min" | "1" => 1,
+                    "low" | "2" => 2,
+                    "default" | "3" => 3,
+                    "high" | "4" => 4,
+                    "max" | "urgent" | "5" => 5,
+                    _ => {
+                        return Err(E::custom(format!(
+                            "{s:?}: {}",
+                            "expected min, low, default, high or max"
+                        )));
+                    }
+                };
+                Ok(Priority(n))
+            }
+        }
+        d.deserialize_any(Visitor)
     }
 }
 
@@ -316,11 +429,18 @@ impl Config {
         toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
     }
 
-    /// The trusted proxies and the user header, from the environment when it sets them.
+    /// The trusted proxies, the user header and the notifications' server, from the environment when it sets them.
     pub fn apply_env(&mut self) {
-        if let Ok(env) = std::env::var("SPINDLE_TRUSTED_PROXIES")
-            && !env.trim().is_empty()
-        {
+        self.apply_env_from(|name| std::env::var(name).ok());
+    }
+
+    fn apply_env_from(&mut self, var: impl Fn(&str) -> Option<String>) {
+        let set = |name: &str| {
+            var(name)
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty())
+        };
+        if let Some(env) = set("SPINDLE_TRUSTED_PROXIES") {
             self.http.trusted_proxies = env
                 .split(',')
                 .map(str::trim)
@@ -328,10 +448,24 @@ impl Config {
                 .map(str::to_owned)
                 .collect();
         }
-        if let Ok(env) = std::env::var("SPINDLE_USER_HEADER")
-            && !env.trim().is_empty()
-        {
-            self.http.user_header = Some(env.trim().to_owned());
+        if let Some(env) = set("SPINDLE_USER_HEADER") {
+            self.http.user_header = Some(env);
+        }
+        let notify = &mut self.notify;
+        if let Some(env) = set("SPINDLE_NOTIFY_URL") {
+            notify.url = Some(env);
+        }
+        if let Some(env) = set("SPINDLE_NOTIFY_TOPIC") {
+            notify.topic = env;
+        }
+        if let Some(env) = set("SPINDLE_NOTIFY_TOKEN") {
+            notify.token = Some(env);
+        }
+        if let Some(env) = set("SPINDLE_NOTIFY_TOKEN_FILE") {
+            notify.token_file = Some(PathBuf::from(env));
+        }
+        if let Some(env) = set("SPINDLE_NOTIFY_LINK") {
+            notify.link = Some(env);
         }
     }
 
@@ -438,5 +572,77 @@ mod tests {
         assert_eq!(mirror.every, config.scrub.every);
         assert_eq!(mirror.hours, Hours { start: 10, end: 11 });
         assert!(toml::from_str::<Config>("[disks.sda]\nevery = \"1d\"").is_err());
+    }
+
+    #[test]
+    fn notifications() {
+        let config: Config = toml::from_str("").unwrap();
+        let notify = &config.notify;
+        assert_eq!(notify.url, None);
+        assert_eq!(notify.topic, "spindle");
+        assert!(notify.errors);
+        assert_eq!((notify.tests, notify.scrubs), (Phases::Both, Phases::Both));
+        assert_eq!(
+            (
+                notify.error_priority,
+                notify.start_priority,
+                notify.finish_priority
+            ),
+            (Priority(4), Priority(2), Priority(3))
+        );
+
+        let mut config: Config = toml::from_str(
+            r#"
+            [notify]
+            url = "https://ntfy.example.org"
+            topic = "disks"
+            token_file = "/run/secrets/ntfy"
+            link = "https://spindle.example.org/"
+            errors = false
+            tests = "finish"
+            scrubs = "off"
+            error_priority = "max"
+            start_priority = 1
+            finish_priority = "low"
+            "#,
+        )
+        .unwrap();
+        let notify = &config.notify;
+        assert_eq!(notify.url.as_deref(), Some("https://ntfy.example.org"));
+        assert_eq!(notify.topic, "disks");
+        assert!(!notify.errors);
+        assert!(notify.tests.finish() && !notify.tests.start());
+        assert!(!notify.scrubs.finish() && !notify.scrubs.start());
+        assert_eq!(
+            (
+                notify.error_priority,
+                notify.start_priority,
+                notify.finish_priority
+            ),
+            (Priority(5), Priority(1), Priority(2))
+        );
+        assert!(toml::from_str::<Config>("[notify]\ntests = \"sometimes\"").is_err());
+        assert!(toml::from_str::<Config>("[notify]\nerror_priority = 6").is_err());
+        assert!(toml::from_str::<Config>("[notify]\nerror_priority = \"loud\"").is_err());
+        assert!(toml::from_str::<Config>("[notify]\nbogus = 1").is_err());
+
+        // The environment replaces what the file says; blank values don't count.
+        let env: std::collections::HashMap<&str, &str> = [
+            ("SPINDLE_NOTIFY_URL", "http://ntfy"),
+            ("SPINDLE_NOTIFY_TOPIC", " "),
+            ("SPINDLE_NOTIFY_TOKEN", " tk_secret\n"),
+            ("SPINDLE_NOTIFY_LINK", "https://disks.example.org"),
+        ]
+        .into();
+        config.apply_env_from(|name| env.get(name).map(|v| (*v).to_owned()));
+        let notify = &config.notify;
+        assert_eq!(notify.url.as_deref(), Some("http://ntfy"));
+        assert_eq!(notify.topic, "disks");
+        assert_eq!(notify.token.as_deref(), Some("tk_secret"));
+        assert_eq!(
+            notify.token_file.as_deref(),
+            Some(std::path::Path::new("/run/secrets/ntfy"))
+        );
+        assert_eq!(notify.link.as_deref(), Some("https://disks.example.org"));
     }
 }

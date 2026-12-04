@@ -40,6 +40,26 @@
 # How long a rise of an error counter stays a warning before it becomes a notice.
 # recent = "30d"
 
+[notify]
+# Notifications through an ntfy server: off until url is set. Or $SPINDLE_NOTIFY_URL, $SPINDLE_NOTIFY_TOPIC,
+# $SPINDLE_NOTIFY_TOKEN, $SPINDLE_NOTIFY_TOKEN_FILE and $SPINDLE_NOTIFY_LINK.
+# url = "https://ntfy.example.org"
+# topic = "spindle"
+# An access token (Authorization: Bearer), or a file holding it; not both.
+# token = "tk_..."
+# token_file = "/run/secrets/ntfy-token"
+# Spindle's address, for a message to open its disk's or filesystem's page.
+# link = "https://spindle.example.org"
+# Problems: a disk getting worse, a counter rising, a test or scrub that fails or finds errors, the agent out of reach.
+# errors = true
+# Self-tests and scrubs: "both" (start and finish), "start", "finish" or "off".
+# tests = "both"
+# scrubs = "both"
+# ntfy priorities (min, low, default, high, max, or 1-5): problems and what ended badly, starts, what ended well.
+# error_priority = "high"
+# start_priority = "low"
+# finish_priority = "default"
+
 # A disk's own schedule, by WWN ident, serial number or kernel name:
 # [disks."wwn-0x5000c500a1b2c3d4"]
 # long = "off"

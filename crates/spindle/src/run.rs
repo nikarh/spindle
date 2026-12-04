@@ -36,11 +36,15 @@ fn router(app: Arc<App>, gate: Arc<Gate>) -> Router {
         ))
 }
 
-pub async fn run(config: Config, gate: Gate) -> Result<(), String> {
+pub async fn run(
+    config: Config,
+    gate: Gate,
+    notify: Option<crate::notify::Settings>,
+) -> Result<(), String> {
     let path = config.database.clone();
     let pool = crate::db::open(&path).await?;
     let listen = config.http.listen.clone();
-    let app = App::new(config, pool);
+    let app = App::new(config, pool, notify);
     app.run().await;
 
     gate.describe();

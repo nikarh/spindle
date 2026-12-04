@@ -235,6 +235,41 @@ it is read in selective slices sized to what is left of the window. Either way, 
 **Scrubs.** A scrub runs per btrfs filesystem. When its hours end it is paused, and it is resumed in the next window
 before anything new starts. A scrub started from the UI is not bound by the hours.
 
+### Notifications
+
+Spindle can send notifications to an [ntfy](https://ntfy.sh) server, its own or a public one. Nothing is sent
+until `notify.url` is set:
+
+```toml
+[notify]
+url = "https://ntfy.example.org"
+topic = "spindle"
+token_file = "/run/secrets/ntfy-token"
+link = "https://spindle.example.org"
+```
+
+| Setting | Default | |
+|---|---|---|
+| `notify.url` | none (off) | The ntfy server, `https://…` or `http://…` (`$SPINDLE_NOTIFY_URL`). |
+| `notify.topic` | `spindle` | The topic messages go to (`$SPINDLE_NOTIFY_TOPIC`). |
+| `notify.token` | none | An access token, sent as `Authorization: Bearer` (`$SPINDLE_NOTIFY_TOKEN`). |
+| `notify.token_file` | none | A file holding the token, read at start (`$SPINDLE_NOTIFY_TOKEN_FILE`). Not together with `token`. |
+| `notify.link` | none | Spindle's address as its users open it: a message opens its disk's or filesystem's page (`$SPINDLE_NOTIFY_LINK`). |
+| `notify.errors` | `true` | Problems (below). |
+| `notify.tests` | `both` | Self-tests: `both`, `start`, `finish` or `off`. |
+| `notify.scrubs` | `both` | Scrubs: `both`, `start`, `finish` or `off`. |
+| `notify.error_priority` | `high` | The ntfy priority of problems, and of a test or scrub that ended badly. |
+| `notify.start_priority` | `low` | The priority of a test or scrub that started. |
+| `notify.finish_priority` | `default` | The priority of a test or scrub that ended well, and of the agent answering again. |
+
+Priorities are ntfy's: `min`, `low`, `default`, `high`, `max`, or 1 to 5.
+
+- **Problems** (`errors`): the agent out of reach for two minutes, and back again.
+
+Messages that can't be sent are tried again for a few minutes, then dropped; they never hold up the schedule.
+`spindle notify-test` sends a test message with the configuration (in the container: `docker compose exec spindle
+/spindle notify-test`).
+
 ## Importing Scrutiny's history
 
 Spindle can import Scrutiny's history: its device list and the values InfluxDB keeps. Each value is imported
