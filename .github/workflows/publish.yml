@@ -57,7 +57,7 @@ jobs:
           key: musl-${{ hashFiles('mise.toml') }}
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
-          install_args: node zig github:rust-cross/cargo-zigbuild nfpm
+          install_args: node
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
@@ -70,8 +70,8 @@ jobs:
           SPINDLE_VERSION_SUFFIX: ${{ inputs.version-suffix }}
         run: |
           set -euo pipefail
-          mise run web:build
-          scripts/package.sh x86_64
+          # The package task installs zig, cargo-zigbuild and nfpm (mise.toml) and builds the frontend first.
+          mise run package
           out/spindle-x86_64 --version
           out/spindle-agent-x86_64 --version
 

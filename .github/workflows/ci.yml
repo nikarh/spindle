@@ -63,13 +63,13 @@ jobs:
           key: musl-${{ hashFiles('mise.toml') }}
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
-          install_args: node zig github:rust-cross/cargo-zigbuild nfpm
+          install_args: node
       # Backblaze's drive statistics, which the server compiles in: downloaded and verified by the Dockerfile's stage
       # (checking the ML-DSA signature takes OpenSSL 3.5, newer than the runner's).
       - run: docker build --target drive-stats --output type=local,dest=crates/spindle-drive-stats/data .
-      - run: mise run web:build
+      # The package task installs zig, cargo-zigbuild and nfpm (mise.toml) and builds the frontend first.
       - name: Build
-        run: SPINDLE_VERSION_SUFFIX="-dev+${GITHUB_SHA::7}" scripts/package.sh x86_64
+        run: SPINDLE_VERSION_SUFFIX="-dev+${GITHUB_SHA::7}" mise run package
       - name: The unit is valid
         run: |
           sudo cp dist/spindle-agent.service /etc/systemd/system/
