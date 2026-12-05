@@ -62,7 +62,8 @@ type ScrubLog (devid: int, at: int, status: ?int)
 # else runs started, and how a scrub ended that btrfs-progs didn't record.
 type ScrubState (running: bool, exited: ?Exit, file: ?ScrubFile, kernel: ?ScrubFile, kernel_log: ?[]ScrubLog)
 
-method Inventory() -> (disks: []Disk, filesystems: []Filesystem)
+# host: the host's name (agents from before it leave it out).
+method Inventory() -> (disks: []Disk, filesystems: []Filesystem, host: ?string)
 
 # smartctl --json=c -x -n standby: a sleeping disk isn't woken, unless wake is true (then without -n standby). Its
 # output, as is.

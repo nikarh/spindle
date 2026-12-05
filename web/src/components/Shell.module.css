@@ -73,13 +73,55 @@
   flex: 1;
 }
 
-.host {
+/* The version: a chip that opens the versions of the server and the agent. */
+.version {
+  text-decoration: none;
+}
+
+.versionText {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-family: var(--mantine-font-family-monospace);
   font-size: 12px;
   color: var(--ink-dim);
   padding: 2px 8px;
   border-radius: 4px;
   border: 1px solid var(--hairline-strong);
+}
+
+.version:hover .versionText,
+.version[aria-expanded='true'] .versionText {
+  color: var(--ink);
+  border-color: var(--ink-faint);
+}
+
+.versionText[data-mismatch] {
+  color: var(--status-warning);
+  border-color: var(--status-warning);
+}
+
+.versions {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 0;
+}
+
+.versions dt {
+  color: var(--ink-faint);
+}
+
+.versions dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+.versionWarning {
+  margin-top: 8px !important;
+  color: var(--status-warning);
 }
 
 .connection {

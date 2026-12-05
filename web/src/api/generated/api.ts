@@ -32,7 +32,11 @@ problem: AgentProblem | null,
 /**
  * Since when it doesn't.
  */
-since: number | null, };
+since: number | null, 
+/**
+ * The agent's version, as it last said it.
+ */
+version: string | null, };
 
 /**
  * One value of a disk, as it is now and how it changed.
@@ -463,7 +467,11 @@ export type Outcome = "running" | "paused" | "passed" | "failed" | "stopped";
 /**
  * The start page: every disk and filesystem, and what is planned.
  */
-export type Overview = { host: string, version: string, now: number, devices: Array<DeviceSummary>, filesystems: Array<FilesystemSummary>, schedule: Array<Planned>, settings: Settings, agent: AgentStatus, 
+export type Overview = { 
+/**
+ * The server's version: `0.2.0`, or `0.2.0-dev.205+abc1234` for a build of main.
+ */
+version: string, now: number, devices: Array<DeviceSummary>, filesystems: Array<FilesystemSummary>, schedule: Array<Planned>, settings: Settings, agent: AgentStatus, 
 /**
  * What runs now: scrubs (running or paused) first, then self-tests, then paused long passes.
  */

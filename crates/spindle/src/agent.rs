@@ -16,6 +16,8 @@ pub struct Agent {
     client: Client,
     /// Why the last call didn't reach the agent, and since when; `None` when it answered.
     problem: Mutex<Option<(AgentProblem, i64)>>,
+    /// The agent's version, as it last said it.
+    version: Mutex<Option<String>>,
 }
 
 /// What a call's failure means: the agent's own refusal (it works), or that it can't be reached.
@@ -95,6 +97,7 @@ impl Agent {
         Self {
             client: Client::new(socket),
             problem: Mutex::new(None),
+            version: Mutex::new(None),
         }
     }
 
@@ -110,6 +113,11 @@ impl Agent {
             socket: self.client.socket.display().to_string(),
             since: problem.as_ref().map(|(_, since)| *since),
             problem: problem.map(|(p, _)| p),
+            version: self
+                .version
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
         }
     }
 
@@ -144,6 +152,20 @@ impl Agent {
                     *slot = Some((problem, now()));
                 }
                 Err(CallError::Unreachable(e.to_string()))
+            }
+        }
+    }
+
+    /// Asks the agent its version (every agent answers it), for the UI to compare with the server's.
+    pub async fn read_version(&self) {
+        if let Ok(info) = self.call(varlink::Client::info).await {
+            let mut slot = self
+                .version
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if slot.as_deref() != Some(info.version.as_str()) {
+                tracing::info!(version = info.version, "The agent's version");
+                *slot = Some(info.version);
             }
         }
     }
