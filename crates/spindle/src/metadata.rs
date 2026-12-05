@@ -407,6 +407,14 @@ static METADATA: LazyLock<HashMap<String, Meta>> = LazyLock::new(|| {
         meta.display = Display::Raw;
         meta.unit = Some("°C".to_owned());
     }
+    // Scrutiny charts the normalized value: the hours themselves say more (made whole where 16 bits wrapped).
+    if let Some(meta) = map.get_mut("ata.9") {
+        meta.display = Display::Raw;
+        "Hours the disk has been powered on. Some disks count them on 16 bits, which start again from zero after \
+         65,536 hours (7.5 years): Spindle adds the hours lost, from the stored history and from the disk's worst \
+         rating, which stays where it was before."
+            .clone_into(&mut meta.description);
+    }
     map
 });
 

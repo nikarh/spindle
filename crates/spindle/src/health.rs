@@ -72,6 +72,51 @@ impl Point {
     }
 }
 
+/// Where a 16-bit counter of power-on hours (ATA 9) wraps: about 7.5 years. Some disks count on 16 bits only
+/// (Seagate's ST4000VX000, for one), and start again from zero.
+pub const HOURS_WRAP: i64 = 65_536;
+
+/// How many times a 16-bit count of power-on hours wrapped, from the disk's rating of it alone. The rating falls
+/// with the hours and wraps with them, but its worst stays where it was before: the worst against the rating now
+/// says how many hours the disk was on. A point of rating is as many hours as the disk's now, else 876 (10 points
+/// a year, Seagate's).
+fn wraps_by_rating(raw: i64, value: Option<i64>, worst: Option<i64>) -> i64 {
+    let (Some(value), Some(worst)) = (value, worst) else {
+        return 0;
+    };
+    if !(0..HOURS_WRAP).contains(&raw) || worst >= value || value > 100 || worst < 0 {
+        return 0;
+    }
+    let estimate = if value < 100 && raw >= 1000 {
+        (100 - worst) * raw / (100 - value)
+    } else {
+        (100 - worst) * 876
+    };
+    (estimate - raw + HOURS_WRAP / 2)
+        .div_euclid(HOURS_WRAP)
+        .max(0)
+}
+
+/// Power-on hours (ATA 9) counted on 16 bits, oldest first, made whole where they wrapped: once a stored drop from
+/// near the top to near zero, or the disk's rating (see [`wraps_by_rating`]) says so. Raw values over 16 bits are
+/// left as they are.
+pub fn unwrap_hours(points: &mut [Point]) {
+    let mut wraps = 0;
+    let mut previous: Option<i64> = None;
+    for point in points {
+        let Some(raw) = point.raw else { continue };
+        if !(0..HOURS_WRAP).contains(&raw) {
+            return;
+        }
+        if previous.is_some_and(|p| p - raw > HOURS_WRAP / 2) {
+            wraps += 1;
+        }
+        wraps = wraps.max(wraps_by_rating(raw, point.value, point.worst));
+        previous = Some(raw);
+        point.raw = Some(raw + wraps * HOURS_WRAP);
+    }
+}
+
 /// A finished self-test.
 #[derive(Debug, Clone)]
 pub struct TestResult {
@@ -623,5 +668,57 @@ mod tests {
             "Was hotter than the manufacturer's limit once: 59 °C"
         );
         assert!(finding.detail.starts_with("The disk's limit is 55 °C"));
+    }
+
+    fn hours_point(raw: i64, value: i64, worst: i64) -> Point {
+        Point {
+            ts: raw,
+            raw: Some(raw),
+            value: Some(value),
+            worst: Some(worst),
+            thresh: Some(0),
+            when_failed: None,
+            raw_string: Some(raw.to_string()),
+        }
+    }
+
+    #[test]
+    fn wrapped_power_on_hours_are_made_whole() {
+        // A Seagate ST4000VX000 at 78,145 hours: 12,609 on 16 bits, rated 86 for those, worst 11 from before.
+        let mut points = vec![hours_point(12_609, 86, 11)];
+        unwrap_hours(&mut points);
+        assert_eq!(points[0].raw, Some(78_145));
+        // Seen wrapping: from the top to near zero, while the rating went back to 100.
+        let mut points = vec![
+            hours_point(65_000, 26, 26),
+            hours_point(65_535, 26, 26),
+            hours_point(3, 100, 100),
+            hours_point(900, 99, 99),
+        ];
+        unwrap_hours(&mut points);
+        let hours: Vec<_> = points.iter().map(|p| p.raw.unwrap()).collect();
+        assert_eq!(hours, [65_000, 65_535, 65_539, 66_436]);
+        // Just after a wrap the rating is still 100; its worst says it.
+        let mut points = vec![hours_point(40, 100, 26)];
+        unwrap_hours(&mut points);
+        assert_eq!(points[0].raw, Some(65_576));
+    }
+
+    #[test]
+    fn power_on_hours_that_did_not_wrap_stay() {
+        for (raw, value, worst) in [
+            (30_000, 66, 66),
+            (12_000, 100, 100),
+            (500, 253, 253),
+            (8_000, 91, 85),
+        ] {
+            let mut points = vec![hours_point(raw, value, worst)];
+            unwrap_hours(&mut points);
+            assert_eq!(points[0].raw, Some(raw));
+        }
+        // Over 16 bits: a counter that doesn't wrap there.
+        let mut points = vec![hours_point(70_000, 20, 10)];
+        unwrap_hours(&mut points);
+        assert_eq!(points[0].raw, Some(70_000));
     }
 }

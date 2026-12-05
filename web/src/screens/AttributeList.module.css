@@ -184,6 +184,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+.numbers dd[data-tone='failing'] {
+  color: var(--status-failing);
+}
+
+.numbers dd[data-tone='notice'] {
+  color: var(--status-notice);
+}
+
 .fold {
   display: flex;
   align-items: center;

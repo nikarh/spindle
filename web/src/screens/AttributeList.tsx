@@ -13,10 +13,11 @@ import {
 } from '@tabler/icons-react'
 import { useState } from 'react'
 
-import type { Attribute, DeviceDetail } from '../api/generated/api'
+import type { Attribute, DeviceDetail, Level, Rating } from '../api/generated/api'
 import { attributeNote } from '../lib/backblaze'
 import { count, hours, relative } from '../lib/format'
 import classes from './AttributeList.module.css'
+import { ratingLine, ratingsOf, ratingTone, wrapped } from '../lib/ratings'
 
 type Tone = 'failing' | 'warning' | 'notice' | 'backblaze' | 'ok' | 'info'
 
@@ -28,6 +29,8 @@ const ICONS = {
   ok: IconCircleCheck,
   info: IconInfoCircle,
 } satisfies Record<Tone, typeof IconX>
+
+const LEVELS: Record<Level, number> = { failing: 0, warning: 1, notice: 2, ok: 3 }
 
 const RANK: Record<Tone, number> = {
   failing: 0,
@@ -43,11 +46,11 @@ const RANK: Record<Tone, number> = {
  * Airflow temperature (ATA 190) normally has 100 minus the temperature as its value, so its threshold is a maximum
  * and its worst the hottest it has been: in °C, they say what a past threshold failure was.
  */
-function airflowPast(a: Attribute): string | null {
-  if (a.key !== 'ata.190' || a.value === null || a.current === null) return null
-  if (a.thresh === null || a.thresh === 0 || a.worst === null) return null
-  if (Math.abs(a.value + a.current - 100) > 1) return null
-  return `Was hotter than its limit of ${String(100 - a.thresh)} °C once: ${String(100 - a.worst)} °C`
+function airflowPast(r: Rating, temperature: number | null): string | null {
+  if (r.key !== 'ata.190' || r.value === null || temperature === null) return null
+  if (r.thresh === null || r.thresh === 0 || r.worst === null) return null
+  if (Math.abs(r.value + temperature - 100) > 1) return null
+  return `Was hotter than its limit of ${String(100 - r.thresh)} °C once: ${String(100 - r.worst)} °C`
 }
 
 function humanValue(a: Attribute): string {
@@ -55,7 +58,7 @@ function humanValue(a: Attribute): string {
     return `${hours(a.current)} (${count(a.current)} h)`
   // A vendor's raw value that means nothing alone: the normalized one (higher is better).
   if (a.display === 'normalized' && a.kind !== 'temperature' && a.value !== null)
-    return `${String(a.value)} norm.`
+    return `rated ${String(a.value)}`
   if (a.current !== null) return `${count(a.current)}${a.unit === null ? '' : ` ${a.unit}`}`
   return a.rawString ?? '—'
 }
@@ -63,8 +66,13 @@ function humanValue(a: Attribute): string {
 /** What an attribute's value says, and how loudly: from the findings, its change since the baseline, the
  * manufacturer's threshold and Backblaze's figures. */
 function assess(a: Attribute, detail: DeviceDetail, now: number): { tone: Tone; text: string } {
-  const finding = detail.device.findings.find((f) => f.key === a.key)
-  if (a.whenFailed === 'now') return { tone: 'failing', text: 'Below the manufacturer’s threshold' }
+  const ratings = ratingsOf(a)
+  // Findings about the attributes folded into this one are about it.
+  const finding = detail.device.findings
+    .filter((f) => f.key === a.key || (f.key !== null && a.folded.includes(f.key)))
+    .toSorted((x, y) => LEVELS[x.level] - LEVELS[y.level])[0]
+  if (ratings.some((r) => r.whenFailed === 'now'))
+    return { tone: 'failing', text: 'Rated at or below the manufacturer’s threshold' }
   if (finding?.level === 'failing') return { tone: 'failing', text: finding.title }
   if (a.roseAt !== null)
     return {
@@ -78,8 +86,13 @@ function assess(a: Attribute, detail: DeviceDetail, now: number): { tone: Tone; 
       text:
         finding.title.startsWith(a.name) && finding.detail !== '' ? finding.detail : finding.title,
     }
-  if (a.whenFailed === 'past')
-    return { tone: 'notice', text: airflowPast(a) ?? 'Was below the manufacturer’s threshold once' }
+  const past = ratings.find((r) => r.whenFailed === 'past')
+  if (past !== undefined)
+    return {
+      tone: 'notice',
+      text:
+        airflowPast(past, a.current) ?? 'Was rated at or below the manufacturer’s threshold once',
+    }
   const bb = detail.backblaze
   // Usage (hours, start counts) standing out is about how a disk is used, not a sign of trouble.
   const standsOut =
@@ -93,7 +106,7 @@ function assess(a: Attribute, detail: DeviceDetail, now: number): { tone: Tone; 
       text: `Backblaze: drives with such a value failed more${note === null ? '' : ` (${note.short} a year)`}`,
     }
   }
-  if (a.kind === 'info') return { tone: 'info', text: '' }
+  if (a.kind === 'info') return { tone: 'info', text: wrapped(a) ?? '' }
   if (a.ideal === 'low' && a.current !== null && a.current > 0)
     return { tone: 'ok', text: 'Unchanged since the baseline' }
   return { tone: 'ok', text: '' }
@@ -130,21 +143,28 @@ function Row({
           {a.description !== '' && <p className={classes.description}>{a.description}</p>}
           <dl className={classes.numbers}>
             <div>
-              <dt>Baseline</dt>
-              <dd>{a.baseline === null ? '—' : count(a.baseline)}</dd>
-            </div>
-            <div>
               <dt>Last change</dt>
               <dd>{a.changedAt === null ? '—' : relative(a.changedAt, now)}</dd>
             </div>
-            {a.value !== null && (
-              <div>
-                <dt>Normalized</dt>
-                <dd>
-                  {a.value} · worst {a.worst ?? '—'} · threshold {a.thresh ?? '—'}
+            <div>
+              <dt>Reading</dt>
+              <dd>
+                {humanValue(a)}
+                {a.baseline !== null &&
+                  a.baseline !== a.current &&
+                  `, ${count(a.baseline)} at the baseline`}
+              </dd>
+            </div>
+            {ratingsOf(a).map((r) => (
+              <div key={r.key}>
+                <dt title={r.name}>
+                  {r.key === a.key ? 'Disk’s rating' : `Rating (${r.key.replace(/^ata\./u, '')})`}
+                </dt>
+                <dd data-tone={ratingTone(r)}>
+                  {ratingLine(r, a.kind === 'temperature' ? a.current : null)}
                 </dd>
               </div>
-            )}
+            ))}
             <div>
               <dt>Raw</dt>
               <dd className="mono">{a.rawString ?? (a.raw === null ? '—' : String(a.raw))}</dd>

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT ts AS \"ts!\", raw, value, raw_string, imported FROM points\n               WHERE device_id = ?1 AND key = ?2\n                 AND ts >= COALESCE((SELECT MAX(ts) FROM points WHERE device_id = ?1 AND key = ?2 AND ts <= ?3), ?3)\n               ORDER BY ts",
+  "query": "SELECT ts AS \"ts!\", raw, value, worst, raw_string, imported FROM points\n               WHERE device_id = ?1 AND key = ?2\n                 AND ts >= COALESCE((SELECT MAX(ts) FROM points WHERE device_id = ?1 AND key = ?2 AND ts <= ?3), ?3)\n               ORDER BY ts",
   "describe": {
     "columns": [
       {
@@ -37,8 +37,19 @@
         }
       },
       {
-        "name": "raw_string",
+        "name": "worst",
         "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "points",
+            "name": "worst"
+          }
+        }
+      },
+      {
+        "name": "raw_string",
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,7 +60,7 @@
       },
       {
         "name": "imported",
-        "ordinal": 4,
+        "ordinal": 5,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -67,8 +78,9 @@
       true,
       true,
       true,
+      true,
       false
     ]
   },
-  "hash": "56bfa1d8988438eb7b2eaeae92ed42a7b88a1f8bb94404265e5c6ea95b00b584"
+  "hash": "e1b384bc1ea8429fe4c390524e810cd762e99f90b2dfae28c323676271f5a9ce"
 }

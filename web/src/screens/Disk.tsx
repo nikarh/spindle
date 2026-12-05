@@ -10,7 +10,7 @@ import {
 } from '@tabler/icons-react'
 import { useRef, useState, type ReactNode } from 'react'
 
-import type { Attribute, DeviceDetail, SelfTest } from '../api/generated/api'
+import type { Attribute, DeviceDetail, Rating, SelfTest } from '../api/generated/api'
 import { useAction, useDevice, useHistory, useOverview } from '../api/hooks'
 import { ConfirmButton } from '../components/Confirm'
 import { Findings, LevelBadge } from '../components/Status'
@@ -39,6 +39,8 @@ import { BackblazeInfo, BackblazePanel } from './Backblaze'
 import { EventList } from './Events'
 import { cx } from '../lib/cx'
 import classes from './screens.module.css'
+import { failsAt, ratingLine, ratingsOf, ratingTone, wrapped } from '../lib/ratings'
+import { RatingInfo } from './Ratings'
 import { SelfTestMenu } from './SelfTests'
 
 const RANGES = [
@@ -120,7 +122,8 @@ function Chart({
       {attribute !== undefined && (
         <div className={classes.chartNote}>
           {attribute.description}
-          {normalized && ' Charted: the normalized value (the raw one is vendor-specific).'}
+          {normalized &&
+            ' Charted: the disk’s rating (a score, higher is better), since the raw value is vendor-specific.'}
           {attribute.failureRate !== null &&
             ` Disks with this value fail at ${percent(attribute.failureRate)} a year (Backblaze).`}
         </div>
@@ -131,6 +134,53 @@ function Chart({
           <div className={classes.chartNote}>{attributeNote(detail, attribute)?.long}</div>
         )}
     </div>
+  )
+}
+
+/** The disk's ratings of an attribute (its own, then those folded into it), a line each across three cells. */
+function RatingCells({ a }: { a: Attribute }) {
+  const ratings = ratingsOf(a)
+  if (ratings.length === 0)
+    return (
+      <>
+        <td data-num className={classes.attrRating}>
+          —
+        </td>
+        <td data-num>—</td>
+        <td data-num>—</td>
+      </>
+    )
+  const lines = (cell: (r: Rating) => ReactNode) =>
+    ratings.map((r) => (
+      <span
+        key={r.key}
+        className={classes.attrLine}
+        data-tone={ratingTone(r)}
+        title={ratingLine(r, a.kind === 'temperature' ? a.current : null)}
+      >
+        {cell(r)}
+      </span>
+    ))
+  return (
+    <>
+      <td data-num className={classes.attrRating}>
+        {lines((r) => (
+          <>
+            {r.key !== a.key && <span className={cx(classes.attrKey, 'mono')}>{r.key} </span>}
+            {r.value ?? '—'}
+          </>
+        ))}
+      </td>
+      <td data-num>{lines((r) => r.worst ?? '—')}</td>
+      <td data-num>
+        {lines((r) => (
+          <>
+            {failsAt(r.thresh)}
+            {r.whenFailed !== null && ` (failed ${r.whenFailed})`}
+          </>
+        ))}
+      </td>
+    </>
   )
 }
 
@@ -149,19 +199,33 @@ function Attributes({
     <Table>
       <thead>
         <tr>
-          <th>Attribute</th>
-          <th data-num>Now</th>
-          <th data-num>Baseline</th>
-          <th>Last change</th>
-          <th data-num>Value</th>
-          <th data-num>Worst</th>
-          <th data-num>Threshold</th>
-          <th>Raw</th>
+          <th rowSpan={2}>Attribute</th>
+          <th colSpan={3} className={classes.attrGroup}>
+            Reading: what it counts or measures
+          </th>
+          <th colSpan={3} className={cx(classes.attrGroup, classes.attrRating)}>
+            Disk’s rating: a score, higher is better
+          </th>
+          <th rowSpan={2}>Raw</th>
           {detail.backblaze !== null && (
-            <th data-num title="Backblaze: how often drives with such a value failed, a year">
+            <th
+              rowSpan={2}
+              data-num
+              title="Backblaze: how often drives with such a value failed, a year"
+            >
               Backblaze
             </th>
           )}
+        </tr>
+        <tr>
+          <th data-num>Now</th>
+          <th data-num>Baseline</th>
+          <th>Last change</th>
+          <th data-num className={classes.attrRating}>
+            Now
+          </th>
+          <th data-num>Worst</th>
+          <th data-num>Fails</th>
         </tr>
       </thead>
       <tbody>
@@ -181,20 +245,25 @@ function Attributes({
                 </button>
                 <span className={cx(classes.attrKey, 'mono')}>{a.key}</span>
               </td>
-              <td data-num className={rose ? classes.rose : undefined}>
+              <td
+                data-num
+                className={rose ? classes.rose : undefined}
+                title={wrapped(a) ?? undefined}
+              >
                 {shown(a)}
                 {a.unit !== null && a.current !== null && ` ${a.unit}`}
               </td>
               <td data-num>{a.baseline === null ? '—' : count(a.baseline)}</td>
               <td>{a.changedAt === null ? '—' : relative(a.changedAt, now)}</td>
-              <td data-num>{a.value ?? '—'}</td>
-              <td data-num>{a.worst ?? '—'}</td>
-              <td data-num>
-                {a.thresh ?? '—'}
-                {a.whenFailed !== null && ` (failed ${a.whenFailed})`}
-              </td>
+              <RatingCells a={a} />
               <td className={cx(classes.attrRaw, 'mono')}>
                 {a.rawString ?? (a.raw === null ? '—' : String(a.raw))}
+                {wrapped(a) !== null && (
+                  <span className={classes.attrKey} title={wrapped(a) ?? undefined}>
+                    {' '}
+                    16 bits, wrapped
+                  </span>
+                )}
               </td>
               {detail.backblaze !== null && (
                 <td data-num title={attributeNote(detail, a)?.long}>
@@ -531,7 +600,14 @@ export function Disk({ id }: { id: number }) {
           <Chart detail={detail} picked={picked} setPicked={setPicked} />
         </Section>
       </div>
-      <Section title="Attributes">
+      <Section
+        title={
+          <>
+            Attributes
+            <RatingInfo />
+          </>
+        }
+      >
         <ByWidth
           wide={
             <Attributes

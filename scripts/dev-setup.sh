@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes dev/: the server's configuration, a sysfs with five disks and three btrfs filesystems and their mounts for the
+# Makes dev/: the server's configuration, a sysfs with six disks and three btrfs filesystems and their mounts for the
 # agent (which runs the fakes in scripts/fake). Keeps dev/spindle.db (delete it to start over).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,6 +13,7 @@ sdb ssd
 sdc hdd
 sdd hdd-toshiba
 sde hdd-errlog
+sdf hdd-wrapped
 MAP
 fixtures="$root/tests/fixtures/smartctl"
 while read -r d fixture; do

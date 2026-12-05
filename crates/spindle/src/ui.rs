@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::api::{
     Acknowledgement, Attribute, Call, DeviceDetail, DeviceSummary, ErrorCode, Event, EventsParams,
-    FilesystemDetail, FilesystemRef, FilesystemSummary, Member, Overview, RpcError, Scrub,
+    FilesystemDetail, FilesystemRef, FilesystemSummary, Member, Overview, Rating, RpcError, Scrub,
     ScrubErrors, SelfTest, Series, Settings,
 };
 use crate::app::App;
@@ -238,6 +238,9 @@ async fn points(
             raw_string: r.raw_string,
         });
     }
+    if let Some(hours) = history.get_mut("ata.9") {
+        health::unwrap_hours(hours);
+    }
     Ok((history, counts))
 }
 
@@ -440,7 +443,7 @@ async fn build_device(
         last_read,
         state,
         temperature: latest("temp"),
-        power_on_hours: latest("power_on_hours"),
+        power_on_hours: power_on_hours(latest("power_on_hours"), latest("ata.9")),
         level: health::level(&findings),
         findings,
         filesystems: filesystems
@@ -772,22 +775,11 @@ async fn device(app: &Arc<App>, id: i64) -> Result<DeviceDetail, RpcError> {
             changes: built.counts.get(key).map_or_default(|c| c.0),
             failure_rate: shown.and_then(|v| meta.failure_rate(v)),
             thresholds: meta.thresholds.clone(),
+            also: Vec::new(),
+            folded: Vec::new(),
         });
     }
-    // Health first (tracked kinds), then the rest by key.
-    let rank = |k: Kind| match k {
-        Kind::Media => 0,
-        Kind::Link => 1,
-        Kind::Mechanical => 2,
-        Kind::Wear => 3,
-        Kind::Temperature => 4,
-        Kind::Info => 5,
-    };
-    attributes.sort_by(|a, b| {
-        rank(a.kind)
-            .cmp(&rank(b.kind))
-            .then_with(|| natural(&a.key).cmp(&natural(&b.key)))
-    });
+    arrange(&mut attributes);
     let schedule = app
         .plan()
         .await
@@ -810,6 +802,80 @@ async fn device(app: &Arc<App>, id: i64) -> Result<DeviceDetail, RpcError> {
         schedule,
         backblaze,
     })
+}
+
+/// Folds the attributes that read the same thing (see [`fold`]), then puts health first (tracked kinds), the rest
+/// by key.
+fn arrange(attributes: &mut Vec<Attribute>) {
+    fold(attributes);
+    let rank = |k: Kind| match k {
+        Kind::Media => 0,
+        Kind::Link => 1,
+        Kind::Mechanical => 2,
+        Kind::Wear => 3,
+        Kind::Temperature => 4,
+        Kind::Info => 5,
+    };
+    attributes.sort_by(|a, b| {
+        rank(a.kind)
+            .cmp(&rank(b.kind))
+            .then_with(|| natural(&a.key).cmp(&natural(&b.key)))
+    });
+}
+
+/// A disk's power-on hours: smartctl's, unless attribute 9 says the same counter wrapped (see
+/// [`health::unwrap_hours`]).
+fn power_on_hours(smartctl: Option<i64>, nine: Option<i64>) -> Option<i64> {
+    match (smartctl, nine) {
+        (Some(h), Some(n)) if n > h && (n - h) % health::HOURS_WRAP == 0 => Some(n),
+        (h, _) => h,
+    }
+}
+
+/// Keys that read the same thing, the one shown first: the others fold into it, keeping their ratings.
+const SAME: &[&[&str]] = &[
+    &["ata.194", "ata.190", "nvme.temperature", "temp"],
+    &["ata.9", "nvme.power_on_hours", "power_on_hours"],
+    &["ata.12", "nvme.power_cycles", "power_cycles"],
+];
+
+/// One entry for each thing read: the attributes of [`SAME`] folded into the first one the disk has. The disk's
+/// ratings of the folded ones stay on it; smartctl's own readings (no rating) go.
+fn fold(attributes: &mut Vec<Attribute>) {
+    for group in SAME {
+        let Some(key) = group
+            .iter()
+            .find(|k| attributes.iter().any(|a| a.key == **k))
+            .copied()
+        else {
+            continue;
+        };
+        let mut folded = Vec::new();
+        attributes.retain(|a| {
+            let fold = a.key != key && group.contains(&a.key.as_str());
+            if fold {
+                folded.push(a.clone());
+            }
+            !fold
+        });
+        if let Some(kept) = attributes.iter_mut().find(|a| a.key == key) {
+            kept.also.extend(
+                folded
+                    .into_iter()
+                    .filter(|a| a.value.is_some())
+                    .map(|a| Rating {
+                        key: a.key,
+                        name: a.name,
+                        value: a.value,
+                        worst: a.worst,
+                        thresh: a.thresh,
+                        when_failed: a.when_failed,
+                    }),
+            );
+            kept.folded
+                .extend(group.iter().filter(|k| **k != key).map(|k| (*k).to_owned()));
+        }
+    }
 }
 
 /// Backblaze's figures for a disk, from its latest values and the history of its power-on hours.
@@ -877,7 +943,7 @@ async fn history(
     let mut out = Vec::new();
     for key in keys.iter().take(20) {
         let rows = sqlx::query!(
-            r#"SELECT ts AS "ts!", raw, value, raw_string, imported FROM points
+            r#"SELECT ts AS "ts!", raw, value, worst, raw_string, imported FROM points
                WHERE device_id = ?1 AND key = ?2
                  AND ts >= COALESCE((SELECT MAX(ts) FROM points WHERE device_id = ?1 AND key = ?2 AND ts <= ?3), ?3)
                ORDER BY ts"#,
@@ -888,18 +954,29 @@ async fn history(
         .fetch_all(&app.pool)
         .await
         .map_err(internal)?;
-        let mut imported = Vec::new();
-        let points = rows
+        let imported = rows
+            .iter()
+            .filter(|r| r.imported != 0)
+            .map(|r| r.ts)
+            .collect();
+        let mut stored: Vec<Point> = rows
             .into_iter()
-            .map(|r| {
-                if r.imported != 0 {
-                    imported.push(r.ts);
-                }
-                let number = r
-                    .raw
-                    .map(|raw| metadata::comparable(key, raw, r.raw_string.as_deref()));
-                (r.ts, number, r.value)
+            .map(|r| Point {
+                ts: r.ts,
+                raw: r.raw,
+                value: r.value,
+                worst: r.worst,
+                thresh: None,
+                when_failed: None,
+                raw_string: r.raw_string,
             })
+            .collect();
+        if key == "ata.9" {
+            health::unwrap_hours(&mut stored);
+        }
+        let points = stored
+            .iter()
+            .map(|p| (p.ts, p.comparable(key), p.value))
             .collect();
         out.push(Series {
             key: key.clone(),
