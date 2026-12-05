@@ -185,11 +185,13 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
   const percent = percentOf(job, now)
   const fraction = percent === null ? null : percent / 100
   const elapsed = now / 1000 - job.startedAt
-  // A scrub's bytes, and a slice's sectors read, are exact: they give a time to finish. A test's percentage alone is
-  // in tens, too coarse for one.
+  // A scrub's bytes, and a slice's sectors read, are exact: they give a time to finish. A whole test, which the disk
+  // reports in tens, gives one from its estimate: the time the disk says it takes while it keeps to it, else what the
+  // step it reports allows.
   const exact = scrub || job.bytesTotal > 0
+  const estimated = !exact && job.estimate !== null
   const eta =
-    exact && !paused && !job.asleep && fraction !== null && fraction > 0.01
+    (exact || estimated) && !paused && !job.asleep && fraction !== null && fraction > 0.01
       ? job.startedAt + elapsed / fraction
       : null
   return (
@@ -232,7 +234,11 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
               {bytes(job.bytesDone)} of {bytes(job.bytesTotal)}
             </span>
           )}
-          {eta !== null && eta > now / 1000 + 60 && <span>done {relative(eta, now)}</span>}
+          {eta !== null && eta > now / 1000 + 60 && (
+            <span>
+              {estimated ? `≈ done ${relative(eta, now)} (est.)` : `done ${relative(eta, now)}`}
+            </span>
+          )}
           {job.firstLba !== null && job.lastLba !== null && (
             <span>
               sectors {job.firstLba.toLocaleString()}–{job.lastLba.toLocaleString()}
