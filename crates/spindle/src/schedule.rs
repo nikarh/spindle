@@ -745,11 +745,7 @@ impl App {
             } else {
                 None
             };
-            let next = if waiting.is_some() && left > 0 && !running {
-                next_in(hours, hours_end(hours, ts))
-            } else {
-                next_in(hours, due.max(ts))
-            };
+            let next = long_next(hours, due, ts, waiting.is_some() && !running);
             // The slice running now has read up to its position: the pass has got that far, not only to where it
             // started.
             let position = if running {
@@ -883,6 +879,16 @@ impl App {
     }
 }
 
+/// When a disk's long test or pass is next: when it is due, in its hours; one due but held back (by other work, or
+/// too little left of today's hours) in its next hours after today's. Held back before it is due, it isn't moved.
+fn long_next(hours: Hours, due: i64, ts: i64, held: bool) -> i64 {
+    if held && due <= ts && in_hours(hours, ts) {
+        next_in(hours, hours_end(hours, ts))
+    } else {
+        next_in(hours, due.max(ts))
+    }
+}
+
 /// The sectors a long pass has left to read, from where it got to to the disk's last sector, if any.
 fn rest_of_pass(next_lba: i64, sectors: i64) -> Option<(i64, i64)> {
     (next_lba < sectors).then_some((next_lba.max(0), sectors - 1))
@@ -953,6 +959,28 @@ mod tests {
         let any = Hours { start: 0, end: 24 };
         assert!(in_hours(any, at("2026-12-03T03:00")));
         assert_eq!(length(any), DAY);
+    }
+
+    #[test]
+    fn a_long_test_held_back_is_next_in_its_next_hours_only_when_due() {
+        let morning = Hours { start: 8, end: 13 };
+        let ts = at("2026-12-05T09:30");
+        // Due, but another long job runs: tomorrow's hours.
+        assert_eq!(
+            long_next(morning, at("2026-12-01T10:00"), ts, true),
+            at("2026-12-06T08:00")
+        );
+        // Not held back: now.
+        assert_eq!(long_next(morning, at("2026-12-01T10:00"), ts, false), ts);
+        // Run yesterday and due in half a year: a long job running now doesn't make it due tomorrow.
+        let due = at("2027-06-02T10:00");
+        assert_eq!(long_next(morning, due, ts, true), due);
+        assert_eq!(long_next(morning, due, ts, false), due);
+        // Due later today and held back now: when it is due.
+        assert_eq!(
+            long_next(morning, at("2026-12-05T11:00"), ts, true),
+            at("2026-12-05T11:00")
+        );
     }
 
     #[test]
