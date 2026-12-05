@@ -35,7 +35,7 @@ COPY .sqlx .sqlx
 COPY crates crates
 COPY --from=web /src/web/dist web/dist
 COPY --from=drive-stats / crates/spindle-drive-stats/data/
-# Appended to the version (`--version`), e.g. -dev+abc1234 for a build of a branch.
+# Appended to the version (`--version`), e.g. -dev.205+abc1234 for a build of main (commits up to it, and the commit).
 ARG SPINDLE_VERSION_SUFFIX=""
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \

@@ -417,7 +417,7 @@ pub fn not_a_call(e: &serde_json::Error) -> Reply {
     Reply::error(wire::INVALID_PARAMETER, parameters)
 }
 
-/// The package version plus `SPINDLE_VERSION_SUFFIX` at build time (`-dev+abc1234` for builds of main), like the
+/// The package version plus `SPINDLE_VERSION_SUFFIX` at build time (`-dev.205+abc1234` for builds of main), like the
 /// server's.
 #[must_use]
 pub fn version() -> String {

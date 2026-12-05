@@ -15,7 +15,7 @@
 
 Every push to `main` also updates the `latest` pre-release (the **Latest** workflow): the tag moves to the new
 commit, the notes list the unreleased changes, and Publish uploads the same files, signed the same way, with the
-version marked as a build of main (`0.1.1-dev+abc1234`, from `SPINDLE_VERSION_SUFFIX`), and pushes the image as `main`
+version marked as a build of main (`0.1.1-dev.205+abc1234`: the commits up to it and the commit, from `SPINDLE_VERSION_SUFFIX`), and pushes the image as `main`
 and `sha-<commit>`. The pre-release is never marked as GitHub's latest release, so `releases/latest` keeps pointing at
 the newest `vX.Y.Z`.
 

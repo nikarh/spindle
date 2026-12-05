@@ -58,7 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # scripts/package.sh numbers a build of main by the commits up to it.
+          # A build of main is numbered by the commits up to it.
           fetch-depth: 0
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -72,7 +72,7 @@ jobs:
       - run: docker build --target drive-stats --output type=local,dest=crates/spindle-drive-stats/data .
       # The package task installs zig, cargo-zigbuild and nfpm (mise.toml) and builds the frontend first.
       - name: Build
-        run: SPINDLE_VERSION_SUFFIX="-dev+${GITHUB_SHA::7}" mise run package
+        run: SPINDLE_VERSION_SUFFIX="-dev.$(git rev-list --count HEAD)+${GITHUB_SHA::7}" mise run package
       - name: The unit is valid
         run: |
           sudo cp dist/spindle-agent.service /etc/systemd/system/
