@@ -157,7 +157,9 @@ function Row({
             </div>
             {ratingsOf(a).map((r) => (
               <div key={r.key}>
-                <dt>{r.key === a.key ? 'Disk’s rating' : `Rating of ${r.name}`}</dt>
+                <dt title={r.name}>
+                  {r.key === a.key ? 'Disk’s rating' : `Rating (${r.key.replace(/^ata\./u, '')})`}
+                </dt>
                 <dd data-tone={ratingTone(r)}>
                   {ratingLine(r, a.kind === 'temperature' ? a.current : null)}
                 </dd>
