@@ -59,19 +59,34 @@ fn origin_allowed(headers: &HeaderMap) -> bool {
         .any(|host| host.trim().eq_ignore_ascii_case(origin_host))
 }
 
-/// A message as a frame: compressed in a binary frame when the client asked for that and it's large enough.
-fn encode(message: &ServerMessage, deflate: bool) -> Result<Message, String> {
-    let text = serde_json::to_string(message).map_err(|e| e.to_string())?;
-    if !deflate || text.len() < DEFLATE_MIN {
-        return Ok(Message::Text(Utf8Bytes::from(text)));
+/// Turns messages into frames: compressed in a binary frame when the client asked for that and the message is large
+/// enough. One compressor serves the whole connection, reset after each message, so each frame is a zlib stream of its
+/// own: a compressor's state is a few hundred kilobytes, too much to allocate anew for a message every few seconds.
+struct Encoder {
+    zlib: Option<flate2::write::ZlibEncoder<Vec<u8>>>,
+}
+
+impl Encoder {
+    fn new(deflate: bool) -> Self {
+        Self {
+            zlib: deflate.then(|| {
+                flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default())
+            }),
+        }
     }
-    let mut encoder = flate2::write::ZlibEncoder::new(
-        Vec::with_capacity(text.len() / 4),
-        flate2::Compression::default(),
-    );
-    std::io::Write::write_all(&mut encoder, text.as_bytes()).map_err(|e| e.to_string())?;
-    let bytes = encoder.finish().map_err(|e| e.to_string())?;
-    Ok(Message::Binary(bytes.into()))
+
+    fn encode(&mut self, message: &ServerMessage) -> Result<Message, String> {
+        let text = serde_json::to_string(message).map_err(|e| e.to_string())?;
+        let Some(zlib) = self.zlib.as_mut().filter(|_| text.len() >= DEFLATE_MIN) else {
+            return Ok(Message::Text(Utf8Bytes::from(text)));
+        };
+        let written =
+            std::io::Write::write_all(zlib, text.as_bytes()).and_then(|()| zlib.try_finish());
+        // Ready for the next message either way; on success the old output is this one's frame.
+        let frame = zlib.reset(Vec::with_capacity(text.len() / 4));
+        let bytes = written.and(frame).map_err(|e| e.to_string())?;
+        Ok(Message::Binary(bytes.into()))
+    }
 }
 
 pub async fn serve(socket: WebSocket, app: Arc<App>) {
@@ -82,12 +97,13 @@ pub async fn serve(socket: WebSocket, app: Arc<App>) {
     let (tx, mut rx) = mpsc::channel::<ServerMessage>(256);
 
     let writer = tokio::spawn(async move {
+        let mut encoder = Encoder::new(deflate);
         let mut ping = tokio::time::interval(PING_INTERVAL);
         ping.reset();
         loop {
             let message = tokio::select! {
                 message = rx.recv() => match message {
-                    Some(message) => match encode(&message, deflate) {
+                    Some(message) => match encoder.encode(&message) {
                         Ok(frame) => frame,
                         Err(e) => {
                             tracing::error!(error = %e, "Serializing a response failed");
@@ -345,15 +361,28 @@ mod tests {
             id: "2".into(),
             result: Value::String("x".repeat(DEFLATE_MIN)),
         };
-        assert!(matches!(encode(&small, true), Ok(Message::Text(_))));
-        assert!(matches!(encode(&large, false), Ok(Message::Text(_))));
-        let Ok(Message::Binary(bytes)) = encode(&large, true) else {
-            panic!("expected a binary frame");
-        };
-        let mut text = String::new();
-        std::io::Read::read_to_string(&mut flate2::read::ZlibDecoder::new(&bytes[..]), &mut text)
+        assert!(matches!(
+            Encoder::new(true).encode(&small),
+            Ok(Message::Text(_))
+        ));
+        assert!(matches!(
+            Encoder::new(false).encode(&large),
+            Ok(Message::Text(_))
+        ));
+        // The same compressor, message after message: each frame decompresses on its own.
+        let mut encoder = Encoder::new(true);
+        for _ in 0..3 {
+            let Ok(Message::Binary(bytes)) = encoder.encode(&large) else {
+                panic!("expected a binary frame");
+            };
+            let mut text = String::new();
+            std::io::Read::read_to_string(
+                &mut flate2::read::ZlibDecoder::new(&bytes[..]),
+                &mut text,
+            )
             .unwrap();
-        assert_eq!(text, serde_json::to_string(&large).unwrap());
-        assert!(bytes.len() < text.len() / 4);
+            assert_eq!(text, serde_json::to_string(&large).unwrap());
+            assert!(bytes.len() < text.len() / 4);
+        }
     }
 }
