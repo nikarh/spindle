@@ -404,6 +404,24 @@ pub struct Attribute {
     pub failure_rate: Option<f64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub thresholds: Vec<Threshold>,
+    /// The ratings of other attributes that read the same thing, folded into this one.
+    pub also: Vec<Rating>,
+    /// The keys folded into this one (with or without a rating): findings about them are about it.
+    pub folded: Vec<String>,
+}
+
+/// Another attribute's rating, of the same thing as the one it is folded into (ATA 190's of the temperature, beside
+/// 194's).
+#[derive(Debug, Serialize, Clone)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct Rating {
+    pub key: String,
+    pub name: String,
+    pub value: Option<i64>,
+    pub worst: Option<i64>,
+    pub thresh: Option<i64>,
+    pub when_failed: Option<String>,
 }
 
 #[derive(Debug, Serialize, Clone)]

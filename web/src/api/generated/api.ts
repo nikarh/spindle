@@ -73,7 +73,15 @@ changes: number,
 /**
  * Backblaze's annual failure rate for disks with this value, if known.
  */
-failureRate: number | null, thresholds: Array<Threshold>, };
+failureRate: number | null, thresholds: Array<Threshold>, 
+/**
+ * The ratings of other attributes that read the same thing, folded into this one.
+ */
+also: Array<Rating>, 
+/**
+ * The keys folded into this one (with or without a rating): findings about them are about it.
+ */
+folded: Array<string>, };
 
 /**
  * Backblaze's figures for a disk. They inform; they never set a disk's status.
@@ -509,6 +517,12 @@ lastRun: LastRun | null,
  * Asked to run early (`schedule.runEarly`) and not started since: `due` is when that was asked, or earlier.
  */
 early: boolean, };
+
+/**
+ * Another attribute's rating, of the same thing as the one it is folded into (ATA 190's of the temperature, beside
+ * 194's).
+ */
+export type Rating = { key: string, name: string, value: number | null, worst: number | null, thresh: number | null, whenFailed: string | null, };
 
 export type Scrub = { id: number, 
 /**

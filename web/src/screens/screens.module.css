@@ -212,6 +212,31 @@ table td.attrRaw {
   color: var(--ink-faint);
 }
 
+/* Readings and the disk's ratings are different numbers: the ratings sit apart, after a rule. */
+table th.attrGroup {
+  text-align: center;
+  font-weight: 500;
+  font-size: 11.5px;
+  color: var(--ink-dim);
+  border-bottom: 1px solid var(--hairline);
+}
+
+table .attrRating {
+  border-left: 1px solid var(--hairline);
+}
+
+.attrLine {
+  display: block;
+}
+
+.attrLine[data-tone='failing'] {
+  color: var(--status-failing);
+}
+
+.attrLine[data-tone='notice'] {
+  color: var(--status-notice);
+}
+
 .rose {
   color: var(--status-warning);
   font-weight: 600;
