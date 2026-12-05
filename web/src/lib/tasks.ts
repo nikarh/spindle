@@ -12,6 +12,8 @@ export function taskLabel(task: string): string {
       return 'Short self-test'
     case 'long':
       return 'Long self-test'
+    case 'conveyance':
+      return 'Conveyance self-test'
     case 'selective':
       return 'Long test slice'
     case 'pass':

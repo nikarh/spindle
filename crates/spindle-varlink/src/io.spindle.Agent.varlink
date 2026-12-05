@@ -72,8 +72,8 @@ method ReadSmart(disk: string, wake: ?bool) -> (output: string)
 # few seconds. Its output, as is.
 method ReadProgress(disk: string) -> (output: string)
 
-# smartctl -t: short, long, or a selective test of sectors first..=last. Its output, as is.
-method StartTest(disk: string, kind: (short, long, selective), first: ?int, last: ?int) -> (output: string)
+# smartctl -t: short, long, conveyance, or a selective test of sectors first..=last. Its output, as is.
+method StartTest(disk: string, kind: (short, long, conveyance, selective), first: ?int, last: ?int) -> (output: string)
 
 # smartctl -X.
 method AbortTest(disk: string) -> (output: string)

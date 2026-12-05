@@ -1,14 +1,16 @@
+import { Button } from '@mantine/core'
 import {
   IconCircleCheck,
   IconPlayerPause,
   IconPlayerPlay,
   IconPlayerStop,
+  IconPlayerTrackNext,
   IconX,
 } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 
 import type { Finding, LastRun, Planned } from '../api/generated/api'
-import { useOverview } from '../api/hooks'
+import { useAction, useOverview } from '../api/hooks'
 import { Info } from '../components/Info'
 import { Findings } from '../components/Status'
 import { Failed, Loading, Row, RowLine, Rows, Section, Table } from '../components/ui'
@@ -55,6 +57,47 @@ function LastRunCell({ run, now }: { run: LastRun | null; now: number }) {
   )
 }
 
+/** Asks a task to run before it is due: in its next hours, once nothing holds it back. Offered while it isn't due
+ * yet; once asked, says so and can be taken back until it starts. */
+function RunEarly({ p, now }: { p: Planned; now: number }) {
+  const ask = useAction('schedule.runEarly')
+  if (p.running || p.paused) return null
+  const id = p.deviceId ?? p.filesystemId
+  if (id === null) return null
+  if (!p.early && p.due * 1000 <= now) return null
+  const set = (early: boolean) => {
+    ask.mutate({ task: p.task, id, early })
+  }
+  return p.early ? (
+    <span className={classes.early}>
+      Asked to run early
+      <Button
+        size="compact-xs"
+        variant="subtle"
+        loading={ask.isPending}
+        onClick={() => {
+          set(false)
+        }}
+      >
+        Undo
+      </Button>
+    </span>
+  ) : (
+    <Button
+      size="compact-xs"
+      variant="subtle"
+      leftSection={<IconPlayerTrackNext size={13} />}
+      title="Makes it due now: it starts in its next hours, once nothing holds it back"
+      loading={ask.isPending}
+      onClick={() => {
+        set(true)
+      }}
+    >
+      Run early
+    </Button>
+  )
+}
+
 function subjectOf(p: Planned, names: Map<number, string>): string {
   return p.deviceId === null ? p.subject : (names.get(p.deviceId) ?? p.subject)
 }
@@ -76,6 +119,7 @@ export function PlannedRow({
   p: Planned
   names: Map<number, string>
   now: number
+  /** The schedule's page: every line, and Run early. */
   full: boolean
 }) {
   const { when, why, done } = plannedShort(p, now)
@@ -103,6 +147,7 @@ export function PlannedRow({
       href={linkOf(p)}
       tone={failed ? 'failing' : undefined}
       marked={failed}
+      after={full ? <RunEarly p={p} now={now} /> : undefined}
       title={
         <>
           {taskLabel(p.task)} <span className="mono">{subjectOf(p, names)}</span>
@@ -258,6 +303,9 @@ export function Schedule() {
                   <td className={p.running ? classes.rose : undefined} data-wrap>
                     {plannedWhen(p, now)}
                     {p.note !== null && <div className={classes.dim}>{p.note}</div>}
+                    <div>
+                      <RunEarly p={p} now={now} />
+                    </div>
                   </td>
                   <td>{p.every === null ? 'off' : span(p.every)}</td>
                   <td>{hoursWindow(p.hours)}</td>

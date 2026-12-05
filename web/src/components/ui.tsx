@@ -108,12 +108,15 @@ export function Row({
   href,
   tone,
   marked = false,
+  after,
 }: {
   icon?: ReactNode
   title: ReactNode
   value?: ReactNode
   children?: ReactNode
   more?: ReactNode
+  /** Controls under the row, outside its link or tap. */
+  after?: ReactNode
   href?: string | undefined
   tone?: Tone | undefined
   marked?: boolean
@@ -151,6 +154,7 @@ export function Row({
       data-icon={icon !== undefined || undefined}
     >
       {body}
+      {after !== undefined && <div className={classes.rowAfter}>{after}</div>}
     </li>
   )
 }

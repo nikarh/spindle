@@ -434,3 +434,35 @@ tr[data-failed] td:first-child {
 .eventMessage {
   font-weight: 400;
 }
+
+/* The Self-test menu: its button and ⓘ together; a test's name and time on one line, what it runs under them. */
+.testMenu {
+  display: inline-flex;
+  align-items: center;
+}
+
+.testItem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+}
+
+.testTime {
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+
+.testLine {
+  grid-column: 1 / -1;
+  font-size: 12.5px;
+  color: var(--ink-dim);
+}
+
+/* A task asked to run early: says so, with a way to take it back. */
+.early {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--ink-dim);
+}

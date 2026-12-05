@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT task, subject_id, requested_at FROM early_runs",
+  "describe": {
+    "columns": [
+      {
+        "name": "task",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "early_runs",
+            "name": "task"
+          }
+        }
+      },
+      {
+        "name": "subject_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "early_runs",
+            "name": "subject_id"
+          }
+        }
+      },
+      {
+        "name": "requested_at",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "early_runs",
+            "name": "requested_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "73d96db7a739611f70897455d9dd911df5f9abb90378908452801c43abfa8b70"
+}

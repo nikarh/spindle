@@ -3,6 +3,7 @@ import {
   IconCheck,
   IconCircleCheck,
   IconHelpCircle,
+  IconPlayerPause,
   IconPlayerPlay,
   IconPlayerStop,
   IconX,
@@ -32,12 +33,13 @@ import { bytes, count, date, dateTime, hours, percent, progress, relative } from
 import { filesystemHref } from '../lib/router'
 import { useNow } from '../lib/useNow'
 import { taskLabel } from '../lib/tasks'
-import { capitalize, overlap } from '../lib/jobs'
+import { capitalize, jobProgress, overlap } from '../lib/jobs'
 import { AttributeList } from './AttributeList'
 import { BackblazeInfo, BackblazePanel } from './Backblaze'
 import { EventList } from './Events'
 import { cx } from '../lib/cx'
 import classes from './screens.module.css'
+import { SelfTestMenu } from './SelfTests'
 
 const RANGES = [
   { label: 'All', value: 'all' },
@@ -339,8 +341,7 @@ function Acknowledge({ detail, onClose }: { detail: DeviceDetail; onClose: () =>
 
 function Actions({ detail }: { detail: DeviceDetail }) {
   const [acknowledging, setAcknowledging] = useState(false)
-  const test = useAction('device.test', 'Self-test started')
-  const resumePass = useAction('device.passResume', 'Long pass goes on')
+  const resumePass = useAction('device.test', 'Long pass goes on')
   const abort = useAction('device.testAbort', 'Self-test stopped')
   const forget = useAction('device.forget', 'Forgotten')
   const overview = useOverview()
@@ -383,53 +384,38 @@ function Actions({ detail }: { detail: DeviceDetail }) {
             }
             loading={resumePass.isPending}
             onClick={() => {
-              resumePass.mutate({ id: d.id })
+              resumePass.mutate({ id: d.id, kind: 'segments' })
             }}
           >
             Resume long pass{pass.percent === null ? '' : ` (${progress(pass.percent)} read)`}
           </Button>
         )}
         {d.test === null ? (
-          (['short', 'long'] as const).map((kind) => (
-            <Button
-              key={kind}
-              size="xs"
-              variant="default"
-              leftSection={<IconPlayerPlay size={14} />}
-              disabled={!present || (kind === 'long' && blocked !== null)}
-              title={kind === 'long' && blocked !== null ? capitalize(blocked) : undefined}
-              loading={test.isPending && test.variables.kind === kind}
-              onClick={() => {
-                test.mutate({ id: d.id, kind })
-              }}
-            >
-              {kind === 'short' ? 'Short test' : 'Long test'}
-              {kind === 'short' &&
-                detail.shortMinutes !== null &&
-                ` (${String(detail.shortMinutes)} min)`}
-              {kind === 'long' &&
-                detail.longMinutes !== null &&
-                ` (${hours(Math.round(detail.longMinutes / 60))})`}
-            </Button>
-          ))
+          <SelfTestMenu detail={detail} pass={pass} present={present} blocked={blocked} />
         ) : (
           <ConfirmButton
             size="xs"
             variant="default"
-            leftSection={<IconPlayerStop size={14} />}
+            leftSection={
+              d.test.kind === 'selective' ? (
+                <IconPlayerPause size={14} />
+              ) : (
+                <IconPlayerStop size={14} />
+              )
+            }
             loading={abort.isPending}
-            label="Stop test"
-            title={`Stop the ${taskLabel(d.test.kind).toLowerCase()} on ${d.name}?`}
-            confirm="Stop the test"
+            label={d.test.kind === 'selective' ? 'Pause test' : 'Stop test'}
+            title={`${d.test.kind === 'selective' ? 'Pause' : 'Stop'} the ${taskLabel(d.test.kind).toLowerCase()} on ${d.name}?`}
+            confirm={d.test.kind === 'selective' ? 'Pause the test' : 'Stop the test'}
             onConfirm={() => {
               abort.mutate({ id: d.id })
             }}
           >
             <p>
               {d.test.kind === 'long'
-                ? `A long self-test can’t go on where it stopped: the next one reads the disk from the start${running?.percent == null || running.percent === 0 ? '' : `, and the ${progress(running.percent)} read so far is lost`}.`
+                ? `A long self-test can’t go on where it stopped: the next one reads the disk from the start${running?.percent == null || running.percent === 0 ? '' : `, and the ${jobProgress(running)} read so far is lost`}.`
                 : d.test.kind === 'selective'
-                  ? 'The long pass keeps what it has read: the next slice starts where this one got to.'
+                  ? 'The long pass keeps what it has read: it resumes from here, from the Self-test menu or in its next hours.'
                   : 'It is recorded as aborted.'}
             </p>
           </ConfirmButton>
@@ -457,7 +443,7 @@ function Actions({ detail }: { detail: DeviceDetail }) {
         )}
       </div>
       {blocked !== null && (
-        <div className={classes.blockedLine}>Long test can&rsquo;t start now: {blocked}</div>
+        <div className={classes.blockedLine}>Long tests can&rsquo;t start now: {blocked}</div>
       )}
     </>
   )

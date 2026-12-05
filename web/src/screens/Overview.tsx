@@ -4,7 +4,8 @@ import type { DeviceSummary, FilesystemSummary, Job, Planned } from '../api/gene
 import { useOverview } from '../api/hooks'
 import { Findings, LevelBadge } from '../components/Status'
 import { ByWidth, Empty, Failed, Loading, Rows, ScrubProgress, Section } from '../components/ui'
-import { bytes, hours, progress } from '../lib/format'
+import { bytes, hours } from '../lib/format'
+import { jobProgress } from '../lib/jobs'
 import { diskHref, filesystemHref, href } from '../lib/router'
 import { useNow } from '../lib/useNow'
 import { plannedWhen, scrubLine, taskLabel } from '../lib/tasks'
@@ -19,8 +20,8 @@ function testLine(d: DeviceSummary, job: Job | undefined): string | null {
   if (t === null) return null
   // Asleep, the disk isn't read: what it said last isn't how far the test is.
   if (d.state === 'standby') return `${taskLabel(t.kind)} running; result when the disk wakes`
-  // As Running now says it: exact for a slice, in the disk's steps otherwise.
-  const done = job?.percent == null ? '' : `, ${progress(job.percent)} done`
+  // As Running now says it: exact for a slice, an estimate within the disk's steps otherwise.
+  const done = job?.percent == null ? '' : `, ${jobProgress(job)} done`
   return `${taskLabel(t.kind)} running${done}`
 }
 

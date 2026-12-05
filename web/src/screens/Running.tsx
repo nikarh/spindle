@@ -15,7 +15,7 @@ import { useAction } from '../api/hooks'
 import { ConfirmButton } from '../components/Confirm'
 import { Section } from '../components/ui'
 import { bytes, progress, relative, when } from '../lib/format'
-import { capitalize, overlap } from '../lib/jobs'
+import { capitalize, jobProgress, overlap } from '../lib/jobs'
 import { diskHref, filesystemHref } from '../lib/router'
 import { taskLabel } from '../lib/tasks'
 import classes from './Running.module.css'
@@ -109,7 +109,7 @@ function ScrubActions({ job, blocked }: { job: Job; blocked: string | null }) {
 
 /** A long pass between its slices: going on now reads the rest of the disk in one test. */
 function PassActions({ job, blocked }: { job: Job; blocked: string | null }) {
-  const resume = useAction('device.passResume', `Long pass of ${job.subject} goes on`)
+  const resume = useAction('device.test', `Long pass of ${job.subject} goes on`)
   return (
     <Button
       size="sm"
@@ -124,7 +124,7 @@ function PassActions({ job, blocked }: { job: Job; blocked: string | null }) {
           : capitalize(blocked)
       }
       onClick={() => {
-        resume.mutate({ id: job.deviceId ?? 0 })
+        resume.mutate({ id: job.deviceId ?? 0, kind: 'segments' })
       }}
     >
       Resume
@@ -135,25 +135,27 @@ function PassActions({ job, blocked }: { job: Job; blocked: string | null }) {
 function abortText(job: Job): string {
   switch (job.kind) {
     case 'long':
-      return `A long self-test can’t go on where it stopped: the next one reads the disk from the start${job.percent === null || job.percent === 0 ? '' : `, and the ${progress(job.percent)} read so far is lost`}.`
+      return `A long self-test can’t go on where it stopped: the next one reads the disk from the start${job.percent === null || job.percent === 0 ? '' : `, and the ${jobProgress(job)} read so far is lost`}.`
     case 'selective':
-      return 'The long pass keeps what it has read: the next slice starts where this one got to.'
+      return 'The long pass keeps what it has read: it resumes from here, from the menu or in its next hours.'
     default:
       return 'It is recorded as aborted.'
   }
 }
 
 function TestActions({ job }: { job: Job }) {
-  const abort = useAction('device.testAbort', 'Self-test stopped')
+  // A slice of a long pass keeps its place: stopping it pauses the pass.
+  const pause = job.kind === 'selective'
+  const abort = useAction('device.testAbort', pause ? 'Long pass paused' : 'Self-test stopped')
   return (
     <ConfirmButton
       size="sm"
       variant="default"
-      leftSection={<IconPlayerStop size={16} />}
+      leftSection={pause ? <IconPlayerPause size={16} /> : <IconPlayerStop size={16} />}
       loading={abort.isPending}
-      label="Stop"
-      title={`Stop the ${taskLabel(job.kind).toLowerCase()} on ${job.subject}?`}
-      confirm="Stop the test"
+      label={pause ? 'Pause' : 'Stop'}
+      title={`${pause ? 'Pause' : 'Stop'} the ${taskLabel(job.kind).toLowerCase()} on ${job.subject}?`}
+      confirm={pause ? 'Pause the test' : 'Stop the test'}
       onConfirm={() => {
         abort.mutate({ id: job.deviceId ?? 0 })
       }}
@@ -171,7 +173,11 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
   const link = scrub ? filesystemHref(job.filesystemId ?? 0) : diskHref(job.deviceId ?? 0)
   const Icon = scrub ? IconRefreshDot : IconStethoscope
   let state: string
-  if (pass) state = 'Paused: the next slice goes on in its hours'
+  if (pass)
+    state =
+      job.pausedBy === 'user'
+        ? 'Paused from here: goes on when resumed'
+        : 'Paused: the next slice goes on in its hours'
   else if (paused)
     state = job.pausedBy === 'user' ? 'Paused from here' : 'Paused: goes on in its next hours'
   else if (job.asleep) state = 'Disk asleep'
@@ -218,7 +224,7 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
             {state}
             {job.percent === null
               ? ''
-              : `, ${progress(job.percent)} ${job.kind === 'selective' ? 'of this slice' : pass ? 'of the disk read' : 'done'}`}
+              : `, ${jobProgress(job)} ${job.kind === 'selective' ? 'of this slice' : pass ? 'of the disk read' : 'done'}`}
           </span>
           {job.bytesTotal > 0 && (
             <span>

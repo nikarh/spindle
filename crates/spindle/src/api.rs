@@ -66,11 +66,6 @@ pub enum Call {
     /// Result: `null`.
     #[serde(rename = "device.testAbort")]
     DeviceTestAbort(IdParams),
-    /// Result: `null`, once the disk accepted the test. Goes on with the disk's long pass where it got to, now: the
-    /// rest of the disk as one selective self-test started from the UI, which the schedule doesn't stop when its
-    /// hours end. Stopped, the pass keeps what it read, and the schedule's slices go on from there.
-    #[serde(rename = "device.passResume")]
-    DevicePassResume(IdParams),
     /// Result: `null`. Forgets a disk that is gone, with its history.
     #[serde(rename = "device.forget")]
     DeviceForget(IdParams),
@@ -89,6 +84,10 @@ pub enum Call {
     /// Result: `null`. Stops the running or paused scrub of a filesystem for good.
     #[serde(rename = "scrub.cancel")]
     ScrubCancel(IdParams),
+    /// Result: `null`. Asks a scheduled task to run before it is due: in its next hours, once nothing holds it back
+    /// (`early: false` takes the request back).
+    #[serde(rename = "schedule.runEarly")]
+    ScheduleRunEarly(RunEarlyParams),
     /// Result: `Event[]`, newest first.
     #[serde(rename = "events.list")]
     EventsList(EventsParams),
@@ -173,8 +172,20 @@ pub struct AcknowledgeParams {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "rpc.ts"))]
 pub struct TestParams {
     pub id: i64,
-    /// `short` or `long`.
+    /// `short`, `long` (the disk's extended self-test, in one run), `conveyance`, or `segments`: the disk's long pass
+    /// under way goes on where it got to, or a new one starts, read now to its end as one selective self-test that
+    /// the schedule's hours don't stop. Stopped, the pass keeps what it read and goes on from there.
     pub kind: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "rpc.ts"))]
+pub struct RunEarlyParams {
+    /// `short`, `long` or `scrub`, as in [`Planned`].
+    pub task: String,
+    /// The disk's id (`short`, `long`) or the filesystem's (`scrub`).
+    pub id: i64,
+    pub early: bool,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -231,11 +242,14 @@ pub struct Job {
     /// `schedule`, `manual`, `external` (a scrub something else started) or `drive` (a test the disk's log shows).
     pub origin: String,
     pub started_at: i64,
-    /// A paused scrub: who paused it, `schedule` (its hours ended) or `user`.
+    /// A paused scrub or long pass: who paused it, `schedule` (its hours ended, or between slices) or `user`.
     pub paused_by: Option<String>,
-    /// Percent done, as far as known: exact from bytes or sectors read (a scrub, a slice, a long pass), in the disk's
-    /// steps of ten for a whole long or short self-test. The UI shows it to one decimal.
+    /// Percent done, as far as known: exact from bytes or sectors read (a scrub, a slice, a long pass); for a whole
+    /// short, long or conveyance self-test, which the disk reports in steps of ten, estimated from the time since it
+    /// started and the time the disk says it takes, within the step (`estimated`). The UI shows it to one decimal.
     pub percent: Option<f64>,
+    /// `percent` is an estimate (see there).
+    pub estimated: bool,
     /// A scrub's bytes read and to read.
     pub bytes_done: i64,
     pub bytes_total: i64,
@@ -406,6 +420,11 @@ pub struct DeviceDetail {
     /// How long tests take, minutes, as the disk says.
     pub short_minutes: Option<i64>,
     pub long_minutes: Option<i64>,
+    pub conveyance_minutes: Option<i64>,
+    /// The disk runs selective self-tests: its long test can go in segments (`device.test`, `segments`).
+    pub selective: bool,
+    /// The disk runs the conveyance self-test.
+    pub conveyance: bool,
     pub schedule: Vec<Planned>,
     /// What Backblaze's drive statistics say about disks like this one: ATA disks only.
     pub backblaze: Option<Backblaze>,
@@ -712,6 +731,8 @@ pub struct Planned {
     pub waiting: Option<String>,
     /// How its latest run went, scheduled or not; `null`: it never ran.
     pub last_run: Option<LastRun>,
+    /// Asked to run early (`schedule.runEarly`) and not started since: `due` is when that was asked, or earlier.
+    pub early: bool,
 }
 
 /// The latest run of a planned task, or its latest start when that failed (more recent than any run).

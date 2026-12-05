@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE long_passes SET paused_by = ? WHERE device_id = ? AND status = 'running'\n                   AND id IN (SELECT pass_id FROM self_tests WHERE device_id = ? AND status = 'running')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "6c2e613446bb226f6225f385751aacbedba547619cd864de24132314f538ec27"
+}
