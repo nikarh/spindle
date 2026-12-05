@@ -51,9 +51,9 @@ id: string | null, error: RpcError, } | { "type": "event", id: string, event: un
 
 export type TestParams = { id: number, 
 /**
- * `short`, `long` (the disk's extended self-test, in one run), `conveyance`, or `segments`: the disk's long pass
- * under way goes on where it got to, or a new one starts, read now to its end as one selective self-test that
- * the schedule's hours don't stop. Stopped, the pass keeps what it read and goes on from there.
+ * `short`, `long` (the disk's extended self-test, in one run), `conveyance`, or `segments`: the disk's extended
+ * self-test in segments under way goes on where it got to, or a new one starts, read now to its end as one
+ * selective self-test that the schedule's hours don't stop. Stopped, it keeps what it read and goes on from there.
  */
 kind: string, };
 

@@ -1,5 +1,5 @@
 //! What runs now: scrubs and self-tests, for the UI, and which of them may run together. A scrub reads every disk of
-//! its filesystem and a long self-test (or a slice of a long pass) its whole disk: two such jobs on one disk would
+//! its filesystem and an extended self-test (or a slice of a long pass) its whole disk: two such jobs on one disk would
 //! each take twice as long, so a job isn't started on a disk a long job runs on, however either was started. On
 //! different disks they may run together when started from the UI; the schedule starts one long job at a time on
 //! the whole host (`crate::schedule`).
@@ -33,7 +33,7 @@ fn names(disks: &[&JobDisk]) -> String {
     }
 }
 
-/// A running job in words: "sda runs a long self-test, 42% done", "data is being scrubbed on sda and sdb".
+/// A running job in words: "sda runs an extended self-test, 42% done", "data is being scrubbed on sda and sdb".
 /// `on`: the disks to name (those it shares with the job that asks).
 fn describe(job: &Job, on: &[&JobDisk]) -> String {
     let done = job.percent.map_or_else(String::new, |p| {
@@ -44,9 +44,9 @@ fn describe(job: &Job, on: &[&JobDisk]) -> String {
     match job.kind.as_str() {
         "scrub" if on.is_empty() => format!("{subject} is being scrubbed{done}"),
         "scrub" => format!("{subject} is being scrubbed on {}{done}", names(on)),
-        "long" => format!("{subject} runs a long self-test{done}"),
-        "selective" => format!("{subject} runs a slice of its long self-test{done}"),
-        "pass" => format!("{subject}'s long pass is paused{done}"),
+        "long" => format!("{subject} runs an extended self-test{done}"),
+        "selective" => format!("{subject} runs a segment of its extended self-test{done}"),
+        "pass" => format!("{subject}'s extended self-test in segments is paused{done}"),
         "short" => format!("{subject} runs a short self-test{done}"),
         "conveyance" => format!("{subject} runs a conveyance self-test{done}"),
         _ => format!("{subject} runs a self-test something else started{done}"),
@@ -432,7 +432,7 @@ mod tests {
         test.estimated = true;
         assert_eq!(
             overlap(&[test], &[1]).as_deref(),
-            Some("sda runs a long self-test, about 42% done")
+            Some("sda runs an extended self-test, about 42% done")
         );
     }
 
@@ -456,7 +456,7 @@ mod tests {
         let long = [job("long", &[1])];
         assert_eq!(
             overlap(&long, &[1, 2]).as_deref(),
-            Some("sda runs a long self-test, 42% done")
+            Some("sda runs an extended self-test, 42% done")
         );
         assert_eq!(overlap(&long, &[3]), None);
         assert!(overlap(&[job("selective", &[1])], &[1, 2]).is_some());

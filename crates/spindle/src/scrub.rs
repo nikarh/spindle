@@ -80,7 +80,7 @@ impl App {
     }
 
     /// Whether a scrub of the filesystem may start (or go on) now: not while it is being scrubbed, nor while a long
-    /// job runs on one of its disks (a scrub of another filesystem on it, a long self-test).
+    /// job runs on one of its disks (a scrub of another filesystem on it, an extended self-test).
     async fn may_scrub(&self, fs_id: i64) -> Result<(), String> {
         if self.runtime().scrubs.contains_key(&fs_id) {
             return Err("this filesystem is being scrubbed".to_owned());
