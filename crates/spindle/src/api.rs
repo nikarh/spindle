@@ -212,7 +212,7 @@ pub struct EventsParams {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
 #[serde(rename_all = "camelCase")]
 pub struct Overview {
-    pub host: String,
+    /// The server's version: `0.2.0`, or `0.2.0-dev.205+abc1234` for a build of main.
     pub version: String,
     pub now: i64,
     pub devices: Vec<DeviceSummary>,
@@ -812,6 +812,8 @@ pub struct AgentStatus {
     pub problem: Option<AgentProblem>,
     /// Since when it doesn't.
     pub since: Option<i64>,
+    /// The agent's version, as it last said it.
+    pub version: Option<String>,
 }
 
 /// Why Spindle can't reach the agent.

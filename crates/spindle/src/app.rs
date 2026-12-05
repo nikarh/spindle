@@ -100,7 +100,6 @@ pub struct App {
     pub config: Config,
     pub pool: SqlitePool,
     pub agent: Agent,
-    pub host: String,
     pub runtime: Mutex<Runtime>,
     pub notifier: Notifier,
     changed: watch::Sender<u64>,
@@ -118,32 +117,32 @@ pub fn test_name(kind: &str) -> String {
     }
 }
 
-pub fn hostname() -> String {
+/// The host's name as `SPINDLE_HOST` gives it, if it does: it overrides the agent's.
+fn host_override() -> Option<String> {
     std::env::var("SPINDLE_HOST")
         .ok()
-        .filter(|h| !h.trim().is_empty())
+        .map(|h| h.trim().to_owned())
+        .filter(|h| !h.is_empty())
+}
+
+/// The host's name until the agent says it: `SPINDLE_HOST`, else this machine's (a container's is its id).
+pub fn hostname() -> String {
+    host_override()
         .or_else(|| std::fs::read_to_string("/proc/sys/kernel/hostname").ok())
         .map_or_default(|h| h.trim().to_owned())
 }
 
 impl App {
     pub fn new(config: Config, pool: SqlitePool, notify: Option<notify::Settings>) -> Arc<Self> {
-        let host = hostname();
-        let notifier = Notifier::start(notify, &host);
-        Self::with_notifier(config, pool, host, notifier)
+        let notifier = Notifier::start(notify, &hostname());
+        Self::with_notifier(config, pool, notifier)
     }
 
-    pub fn with_notifier(
-        config: Config,
-        pool: SqlitePool,
-        host: String,
-        notifier: Notifier,
-    ) -> Arc<Self> {
+    pub fn with_notifier(config: Config, pool: SqlitePool, notifier: Notifier) -> Arc<Self> {
         Arc::new(Self {
             agent: Agent::new(config.agent.clone()),
             config,
             pool,
-            host,
             runtime: Mutex::default(),
             notifier,
             changed: watch::Sender::new(0),
@@ -286,7 +285,15 @@ impl App {
     /// Reads the disks that are due (`all`: every disk, now), then the filesystems.
     pub async fn poll(self: &Arc<Self>, all: bool) {
         let inventory = match self.agent.inventory().await {
-            Ok(inventory) => inventory,
+            Ok(inventory) => {
+                self.agent.read_version().await;
+                if let Some(host) = &inventory.host
+                    && host_override().is_none()
+                {
+                    self.notifier.set_host(host);
+                }
+                inventory
+            }
             Err(e) => {
                 tracing::warn!(error = %e, "Listing the disks failed");
                 self.notify();
@@ -1320,7 +1327,7 @@ pub mod notify_tests {
     /// Spindle (started again on the same database for each call), with its notifications received here.
     pub fn app(pool: &SqlitePool) -> (Arc<App>, mpsc::Receiver<Message>) {
         let (notifier, messages) = Notifier::channel(crate::notify::tests::settings(), "host");
-        let app = App::with_notifier(Config::default(), pool.clone(), "host".to_owned(), notifier);
+        let app = App::with_notifier(Config::default(), pool.clone(), notifier);
         (app, messages)
     }
 

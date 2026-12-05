@@ -6,6 +6,7 @@ import { href, type Screen } from '../lib/router'
 import { useTabBarAutoHide } from '../lib/useTabBarAutoHide'
 import { AgentBanner, ConnectionBanner } from './ConnectionBanner'
 import classes from './Shell.module.css'
+import { Version } from './Version'
 
 interface Tab {
   screen: Screen
@@ -76,10 +77,8 @@ export function Shell({ screen, children }: { screen: Screen; children: ReactNod
             ))}
           </nav>
           <div className={classes.spacer} />
-          {overview.data !== undefined && overview.data.host !== '' && (
-            <span className={classes.host} title={`Spindle ${overview.data.version}`}>
-              {overview.data.host}
-            </span>
+          {overview.data !== undefined && (
+            <Version server={overview.data.version} agent={overview.data.agent} />
           )}
           {/* A dot, its colour the connection's state; it pulses each time the server pushes an update. The
               remount (key) restarts the pulse. */}

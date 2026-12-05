@@ -228,6 +228,15 @@ impl Method {
 pub struct Inventory {
     pub disks: Vec<Disk>,
     pub filesystems: Vec<Filesystem>,
+    /// The host's name; agents from before it leave it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+}
+
+/// What `org.varlink.service.GetInfo` answers, as far as Spindle reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Info {
+    pub version: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -339,6 +348,15 @@ impl Client {
 
     /// Makes a call and reads its reply.
     pub fn call<T: DeserializeOwned>(&self, method: &Method) -> Result<T, Error> {
+        self.send(method)
+    }
+
+    /// The agent's version, from `org.varlink.service.GetInfo`, which every agent answers.
+    pub fn info(&self) -> Result<Info, Error> {
+        self.send(&serde_json::json!({"method": "org.varlink.service.GetInfo"}))
+    }
+
+    fn send<T: DeserializeOwned>(&self, method: &impl Serialize) -> Result<T, Error> {
         let stream = UnixStream::connect(&self.socket)?;
         stream.set_read_timeout(Some(CALL_TIMEOUT))?;
         stream.set_write_timeout(Some(Duration::from_secs(10)))?;

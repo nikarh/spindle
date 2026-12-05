@@ -703,7 +703,6 @@ pub async fn overview(app: &Arc<App>) -> Result<Overview, RpcError> {
         devices.push(build_device(app, row, &filesystems).await?.summary);
     }
     Ok(Overview {
-        host: app.host.clone(),
         version: crate::VERSION.to_owned(),
         now: now(),
         devices,

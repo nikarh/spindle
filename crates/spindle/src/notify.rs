@@ -263,7 +263,8 @@ pub struct Notifier {
 
 struct Inner {
     settings: Settings,
-    host: String,
+    /// Named in every message: the agent's host once it says it.
+    host: std::sync::Mutex<String>,
     queue: mpsc::Sender<Message>,
 }
 
@@ -288,7 +289,7 @@ impl Notifier {
         Self {
             inner: Some(Arc::new(Inner {
                 settings,
-                host: host.to_owned(),
+                host: std::sync::Mutex::new(host.to_owned()),
                 queue,
             })),
         }
@@ -301,17 +302,36 @@ impl Notifier {
         let notifier = Self {
             inner: Some(Arc::new(Inner {
                 settings,
-                host: host.to_owned(),
+                host: std::sync::Mutex::new(host.to_owned()),
                 queue,
             })),
         };
         (notifier, messages)
     }
 
+    /// Names `host` in the messages from now on.
+    pub fn set_host(&self, host: &str) {
+        if let Some(inner) = &self.inner {
+            let mut slot = inner
+                .host
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if *slot != host {
+                tracing::info!(host, "Messages name the agent's host");
+                host.clone_into(&mut slot);
+            }
+        }
+    }
+
     /// Queues a notification, if notifications of its kind are on. A full queue drops it.
     pub fn send(&self, n: &Notification) {
         let Some(inner) = &self.inner else { return };
-        let Some(message) = inner.settings.message(n, &inner.host) else {
+        let host = inner
+            .host
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let Some(message) = inner.settings.message(n, &host) else {
             return;
         };
         if let Err(e) = inner.queue.try_send(message) {

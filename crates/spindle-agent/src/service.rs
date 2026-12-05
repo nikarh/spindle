@@ -183,6 +183,7 @@ impl Service {
             Method::Inventory {} => Reply::ok(Inventory {
                 disks: self.paths.disks(),
                 filesystems: self.paths.filesystems(),
+                host: hostname(),
             }),
             Method::ReadSmart { disk, wake } => reply(
                 self.disk(&disk)
@@ -427,6 +428,14 @@ pub fn version() -> String {
         env!("CARGO_PKG_VERSION"),
         option_env!("SPINDLE_VERSION_SUFFIX").unwrap_or_default()
     )
+}
+
+/// The host's name, as the kernel has it.
+fn hostname() -> Option<String> {
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .ok()
+        .map(|h| h.trim().to_owned())
+        .filter(|h| !h.is_empty())
 }
 
 #[cfg(test)]
