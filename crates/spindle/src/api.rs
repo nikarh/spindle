@@ -250,6 +250,9 @@ pub struct Job {
     pub percent: Option<f64>,
     /// `percent` is an estimate (see there).
     pub estimated: bool,
+    /// What the estimate is made of, for the UI to move it on between updates: the step the disk reports and how
+    /// long it says the test takes.
+    pub estimate: Option<Estimate>,
     /// A scrub's bytes read and to read.
     pub bytes_done: i64,
     pub bytes_total: i64,
@@ -799,6 +802,17 @@ pub struct Event {
     pub old_value: Option<i64>,
     pub new_value: Option<i64>,
     pub imported: bool,
+}
+
+/// A self-test's progress between the disk's steps of ten: `percent` is the time since it started over `seconds`,
+/// kept within `bottom..=top`.
+#[derive(Debug, Serialize, Clone, Copy, PartialEq)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct Estimate {
+    pub bottom: f64,
+    pub top: f64,
+    pub seconds: i64,
 }
 
 /// Whether Spindle reaches the host agent, and if not, why.

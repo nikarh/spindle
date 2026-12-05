@@ -15,7 +15,7 @@ import { useAction } from '../api/hooks'
 import { ConfirmButton } from '../components/Confirm'
 import { Section } from '../components/ui'
 import { bytes, progress, relative, when } from '../lib/format'
-import { capitalize, jobProgress, overlap } from '../lib/jobs'
+import { capitalize, jobProgress, overlap, percentOf } from '../lib/jobs'
 import { diskHref, filesystemHref } from '../lib/router'
 import { taskLabel } from '../lib/tasks'
 import classes from './Running.module.css'
@@ -182,7 +182,8 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
     state = job.pausedBy === 'user' ? 'Paused from here' : 'Paused: goes on in its next hours'
   else if (job.asleep) state = 'Disk asleep'
   else state = 'Running'
-  const fraction = job.percent === null ? null : job.percent / 100
+  const percent = percentOf(job, now)
+  const fraction = percent === null ? null : percent / 100
   const elapsed = now / 1000 - job.startedAt
   // A scrub's bytes, and a slice's sectors read, are exact: they give a time to finish. A test's percentage alone is
   // in tens, too coarse for one.
@@ -213,7 +214,7 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
       </div>
       <div className={classes.body}>
         <Progress
-          value={job.percent ?? 0}
+          value={percent ?? 0}
           color={paused || job.asleep ? 'gray' : 'oxide'}
           size="sm"
           animated={!paused && !job.asleep}
@@ -224,7 +225,7 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
             {state}
             {job.percent === null
               ? ''
-              : `, ${jobProgress(job)} ${job.kind === 'selective' ? 'of this slice' : pass ? 'of the disk read' : 'done'}`}
+              : `, ${jobProgress(job, now)} ${job.kind === 'selective' ? 'of this slice' : pass ? 'of the disk read' : 'done'}`}
           </span>
           {job.bytesTotal > 0 && (
             <span>

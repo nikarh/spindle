@@ -4,7 +4,7 @@
 //! different disks they may run together when started from the UI; the schedule starts one long job at a time on
 //! the whole host (`crate::schedule`).
 
-use crate::api::{Job, JobDisk};
+use crate::api::{Estimate, Job, JobDisk};
 use crate::app::App;
 
 /// Self-test kinds that count as long jobs. `unknown` is one found running that something else started: it may be
@@ -113,6 +113,7 @@ impl App {
                     read_at: None,
                     long: false,
                     estimated: false,
+                    estimate: None,
                 }
             })
             .collect())
@@ -154,6 +155,7 @@ impl App {
                 read_at: None,
                 long: true,
                 estimated: false,
+                estimate: None,
             });
         }
         // A scrub Spindle is starting has no row yet.
@@ -196,6 +198,7 @@ impl App {
                 read_at: None,
                 long: true,
                 estimated: false,
+                estimate: None,
             });
         }
         Ok(jobs)
@@ -234,6 +237,10 @@ impl App {
                 t.position,
                 t.sectors.map(|s| t.capacity / s.max(1)),
             );
+            let estimate_of = match (&progress, t.remaining, minutes.filter(|m| *m > 0)) {
+                (None, Some(r), Some(m)) => Some(step(r, m)),
+                _ => None,
+            };
             jobs.push(Job {
                 long: long_test(&t.kind),
                 kind: t.kind,
@@ -247,17 +254,13 @@ impl App {
                 origin: t.origin,
                 started_at: t.started_at,
                 paused_by: None,
-                estimated: progress.is_none()
-                    && t.remaining.is_some()
-                    && minutes.is_some_and(|m| m > 0),
+                estimated: estimate_of.is_some(),
+                estimate: estimate_of,
+                // Up to now, not to the last full reading (an hour may pass between them): the progress loop keeps
+                // the step the disk reports current.
                 percent: progress.as_ref().map(|p| p.percent).or_else(|| {
-                    t.remaining.map(|r| {
-                        estimate(
-                            r,
-                            t.read_at.unwrap_or(ts).max(t.started_at) - t.started_at,
-                            minutes,
-                        )
-                    })
+                    t.remaining
+                        .map(|r| estimate(r, ts.max(t.started_at) - t.started_at, minutes))
                 }),
                 bytes_done: progress.as_ref().map_or(0, |p| p.bytes_done),
                 bytes_total: progress.as_ref().map_or(0, |p| p.bytes_total),
@@ -301,6 +304,17 @@ fn estimate(remaining: i64, elapsed: i64, minutes: Option<i64>) -> f64 {
             (elapsed.max(0) as f64 * 100.0 / (m * 60) as f64).clamp(bottom as f64, top as f64)
         }
         None => top as f64,
+    }
+}
+
+/// The step of ten a disk reports (with 90% left: 0 to 10% done) and the time it says the test takes.
+fn step(remaining: i64, minutes: i64) -> Estimate {
+    let top = (100 - remaining).clamp(0, 100);
+    #[allow(clippy::cast_precision_loss, reason = "a percentage")]
+    Estimate {
+        bottom: (top - 10).max(0) as f64,
+        top: top as f64,
+        seconds: minutes * 60,
     }
 }
 
@@ -390,6 +404,7 @@ mod tests {
             read_at: None,
             long: scrub || long_test(kind),
             estimated: false,
+            estimate: None,
         }
     }
 
@@ -406,6 +421,9 @@ mod tests {
         // The time isn't known: the step's top, as before.
         assert!((estimate(80, 600, None) - 20.0).abs() < 1e-9);
         assert!((estimate(80, 600, Some(0)) - 20.0).abs() < 1e-9);
+        // What the UI moves it on with: the step and the time the disk says.
+        let e = step(90, 21);
+        assert_eq!((e.bottom, e.top, e.seconds), (0.0, 10.0, 21 * 60));
     }
 
     #[test]
