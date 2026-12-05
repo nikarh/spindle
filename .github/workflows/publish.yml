@@ -1,10 +1,11 @@
 name: Publish
 
-# Builds the binaries and the agent's Arch and Debian packages once, then: pushes the server's container image to
+# Builds the binaries and the agent's Arch and Debian packages once, then: pushes the server's container images to
 # ghcr.io, signs and uploads the release files, and adds the Arch package to the pacman repository (pacman-x86_64 for
 # releases, pacman-latest-x86_64 for builds of main). Runs when a release is published (images `X.Y.Z`, `X.Y` and `latest`), and
-# for the `latest` pre-release when the Latest workflow calls it (images `main` and `sha-<commit>`). Run by hand, it
-# publishes a release's tag again.
+# for the `latest` pre-release when the Latest workflow calls it (images `main` and `sha-<commit>`). The plain tags are
+# the server linked against glibc; the same tags with `-musl` the static musl binary alone. Run by hand, it publishes
+# a release's tag again.
 on:
   release:
     types: [published]
@@ -78,11 +79,15 @@ jobs:
           out/spindle-x86_64 --version
           out/spindle-agent-x86_64 --version
 
-          root=ci-rootfs/amd64
-          mkdir -p "$root"
-          install -m 755 out/spindle-x86_64 "$root/spindle"
-          # A new named volume copies this mode, so any uid can create the database.
-          mkdir -m 1777 "$root/data"
+          for variant in gnu musl; do
+            root=ci-rootfs/amd64-$variant
+            mkdir -p "$root"
+            install -m 755 "image/spindle-x86_64-$variant" "$root/spindle"
+            # A new named volume copies this mode, so any uid can create the database.
+            mkdir -m 1777 "$root/data"
+          done
+          ldd ci-rootfs/amd64-gnu/spindle | grep -q 'libc.so.6 =>'
+          if ldd ci-rootfs/amd64-musl/spindle > /dev/null 2>&1; then echo "the musl server isn't static" >&2; exit 1; fi
       - name: The agent's unit is valid
         run: |
           sudo cp dist/spindle-agent.service /etc/systemd/system/
@@ -90,24 +95,21 @@ jobs:
           systemd-analyze verify /etc/systemd/system/spindle-agent.service
           sudo rm /etc/systemd/system/spindle-agent.service /usr/bin/spindle-agent
       - run: scripts/check-deb.sh out/spindle-agent_amd64.deb
-      - name: Build the image
-        run: |
-          docker build -f Dockerfile.ci --build-arg TARGETARCH=amd64 -t spindle:ci \
-            --label "org.opencontainers.image.version=$(out/spindle-x86_64 --version | cut -d' ' -f2)" \
-            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" .
-      - name: Check it runs read-only, without capabilities, as any user
+      - name: Build the images
         run: |
           set -euo pipefail
-          # No agent here: it says so and serves the UI anyway.
-          docker run -d --name spindle --read-only --cap-drop=ALL --security-opt no-new-privileges \
-            --user 12345:12345 -v spindle-data:/data -e SPINDLE_TRUSTED_PROXIES=127.0.0.1/32 spindle:ci
-          for _ in $(seq 20); do
-            if docker exec spindle /spindle healthcheck; then exit 0; fi
-            sleep 1
+          for variant in gnu musl; do
+            docker build -f Dockerfile.ci --build-arg TARGETARCH=amd64 --build-arg VARIANT=$variant -t spindle:$variant \
+              --label "org.opencontainers.image.version=$(out/spindle-x86_64 --version | cut -d' ' -f2)" \
+              --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" .
           done
-          docker logs spindle
-          exit 1
-      - name: Push the image
+      - name: Check both run read-only, without capabilities, as any user
+        run: |
+          set -euo pipefail
+          for variant in gnu musl; do
+            scripts/image-check.sh spindle:$variant
+          done
+      - name: Push the images
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -119,15 +121,18 @@ jobs:
             tags=("$version" "${version%.*}" latest)
           fi
           docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
-          for tag in "${tags[@]}"; do
-            docker tag spindle:ci "$IMAGE:$tag"
-            docker push "$IMAGE:$tag"
+          # glibc under the plain tags, musl under the same with -musl.
+          for variant in gnu musl; do
+            suffix=
+            [[ $variant == gnu ]] || suffix=-$variant
+            for tag in "${tags[@]}"; do
+              docker tag spindle:$variant "$IMAGE:$tag$suffix"
+              docker push "$IMAGE:$tag$suffix"
+            done
+            digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:${tags[0]}$suffix")
+            echo "Pushed \`$IMAGE\` ($variant): ${tags[*]/%/$suffix}, digest \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+            echo >> "$GITHUB_STEP_SUMMARY"
           done
-          {
-            echo "Pushed \`$IMAGE\`: ${tags[*]}"
-            echo
-            echo "Digest: \`$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:${tags[0]}")\`"
-          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
