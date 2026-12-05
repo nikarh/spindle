@@ -36,9 +36,10 @@ fn names(disks: &[&JobDisk]) -> String {
 /// A running job in words: "sda runs a long self-test, 42% done", "data is being scrubbed on sda and sdb".
 /// `on`: the disks to name (those it shares with the job that asks).
 fn describe(job: &Job, on: &[&JobDisk]) -> String {
-    let done = job
-        .percent
-        .map_or_else(String::new, |p| format!(", {}% done", one_decimal(p)));
+    let done = job.percent.map_or_else(String::new, |p| {
+        let about = if job.estimated { "about " } else { "" };
+        format!(", {about}{}% done", one_decimal(p))
+    });
     let subject = &job.subject;
     match job.kind.as_str() {
         "scrub" if on.is_empty() => format!("{subject} is being scrubbed{done}"),
@@ -47,6 +48,7 @@ fn describe(job: &Job, on: &[&JobDisk]) -> String {
         "selective" => format!("{subject} runs a slice of its long self-test{done}"),
         "pass" => format!("{subject}'s long pass is paused{done}"),
         "short" => format!("{subject} runs a short self-test{done}"),
+        "conveyance" => format!("{subject} runs a conveyance self-test{done}"),
         _ => format!("{subject} runs a self-test something else started{done}"),
     }
 }
@@ -72,10 +74,10 @@ impl App {
     }
 
     /// Long passes under way with none of their slices running: paused, like a scrub between its hours, and resumed
-    /// from the UI with `device.passResume`. Not a long job: they hold back nothing.
+    /// from the UI with `device.test` (`segments`). Not a long job: they hold back nothing.
     async fn paused_passes(&self) -> Result<Vec<Job>, sqlx::Error> {
         let passes = sqlx::query!(
-            r#"SELECT p.device_id, p.started_at, p.sectors, p.next_lba, d.name, d.capacity FROM long_passes p
+            r#"SELECT p.device_id, p.started_at, p.sectors, p.next_lba, p.paused_by, d.name, d.capacity FROM long_passes p
                JOIN devices d ON d.id = p.device_id
                WHERE p.status = 'running'
                  AND NOT EXISTS (SELECT 1 FROM self_tests t WHERE t.pass_id = p.id AND t.status = 'running')
@@ -101,7 +103,7 @@ impl App {
                     subject: p.name,
                     origin: "schedule".to_owned(),
                     started_at: p.started_at,
-                    paused_by: Some("schedule".to_owned()),
+                    paused_by: Some(p.paused_by.unwrap_or_else(|| "schedule".to_owned())),
                     percent: Some(percent),
                     bytes_done: p.next_lba * sector_bytes,
                     bytes_total: p.sectors * sector_bytes,
@@ -110,6 +112,7 @@ impl App {
                     asleep: false,
                     read_at: None,
                     long: false,
+                    estimated: false,
                 }
             })
             .collect())
@@ -150,6 +153,7 @@ impl App {
                 asleep: false,
                 read_at: None,
                 long: true,
+                estimated: false,
             });
         }
         // A scrub Spindle is starting has no row yet.
@@ -191,6 +195,7 @@ impl App {
                 asleep: false,
                 read_at: None,
                 long: true,
+                estimated: false,
             });
         }
         Ok(jobs)
@@ -208,12 +213,21 @@ impl App {
         )
         .fetch_all(&self.pool)
         .await?;
+        let ts = crate::db::now();
         for t in tests {
-            let asleep = self
-                .runtime()
-                .disks
-                .values()
-                .any(|d| d.id == Some(t.device_id) && d.state == "standby");
+            let (asleep, minutes) = {
+                let runtime = self.runtime();
+                let disk = runtime.disks.values().find(|d| d.id == Some(t.device_id));
+                (
+                    disk.is_some_and(|d| d.state == "standby"),
+                    disk.and_then(|d| match t.kind.as_str() {
+                        "short" => d.tests.short_minutes,
+                        "long" => d.tests.long_minutes,
+                        "conveyance" => d.tests.conveyance_minutes,
+                        _ => None,
+                    }),
+                )
+            };
             let progress = Progress::of(
                 t.first_lba,
                 t.last_lba,
@@ -233,9 +247,17 @@ impl App {
                 origin: t.origin,
                 started_at: t.started_at,
                 paused_by: None,
+                estimated: progress.is_none()
+                    && t.remaining.is_some()
+                    && minutes.is_some_and(|m| m > 0),
                 percent: progress.as_ref().map(|p| p.percent).or_else(|| {
-                    t.remaining
-                        .map(|r| f64::from(u8::try_from((100 - r).clamp(0, 100)).unwrap_or(0)))
+                    t.remaining.map(|r| {
+                        estimate(
+                            r,
+                            t.read_at.unwrap_or(ts).max(t.started_at) - t.started_at,
+                            minutes,
+                        )
+                    })
                 }),
                 bytes_done: progress.as_ref().map_or(0, |p| p.bytes_done),
                 bytes_total: progress.as_ref().map_or(0, |p| p.bytes_total),
@@ -264,6 +286,21 @@ impl App {
         Ok(members.map_or_else(Vec::new, |m| {
             members_of(&m).into_iter().map(|d| d.id).collect()
         }))
+    }
+}
+
+/// How far a self-test that reports its progress only in the disk's steps of ten is, in percent: the share of the
+/// time the disk says the test takes that has passed since it started, kept within the step the disk reports (with
+/// 90% left, between 0 and 10% done); the step's top when that time isn't known.
+fn estimate(remaining: i64, elapsed: i64, minutes: Option<i64>) -> f64 {
+    let top = (100 - remaining).clamp(0, 100);
+    let bottom = (top - 10).max(0);
+    #[allow(clippy::cast_precision_loss, reason = "a percentage")]
+    match minutes.filter(|m| *m > 0) {
+        Some(m) => {
+            (elapsed.max(0) as f64 * 100.0 / (m * 60) as f64).clamp(bottom as f64, top as f64)
+        }
+        None => top as f64,
     }
 }
 
@@ -352,7 +389,33 @@ mod tests {
             asleep: false,
             read_at: None,
             long: scrub || long_test(kind),
+            estimated: false,
         }
+    }
+
+    #[test]
+    fn a_test_in_steps_of_ten_is_estimated_within_its_step() {
+        // 20 minutes into a test of 100: 20%, which is within the step the disk says (80% left: 10 to 20% done).
+        assert!((estimate(80, 20 * 60, Some(100)) - 20.0).abs() < 1e-9);
+        // Just started, 90% left: within 0 to 10%, however long the disk thinks it takes.
+        assert!((estimate(90, 60, Some(100)) - 1.0).abs() < 1e-9);
+        // Slower than the disk said: never past the step it reports.
+        assert!((estimate(90, 50 * 60, Some(100)) - 10.0).abs() < 1e-9);
+        // Faster: never behind it.
+        assert!((estimate(30, 60, Some(100)) - 60.0).abs() < 1e-9);
+        // The time isn't known: the step's top, as before.
+        assert!((estimate(80, 600, None) - 20.0).abs() < 1e-9);
+        assert!((estimate(80, 600, Some(0)) - 20.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn an_estimate_says_so() {
+        let mut test = job("long", &[1]);
+        test.estimated = true;
+        assert_eq!(
+            overlap(&[test], &[1]).as_deref(),
+            Some("sda runs a long self-test, about 42% done")
+        );
     }
 
     #[test]

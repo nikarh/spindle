@@ -60,6 +60,12 @@ The screenshots show made-up disks from the test fixtures, with a year of made-u
     time, until the whole surface is done. A slice still running when the hours end is stopped, and the next one
     starts where it got to.
   - One long job at a time: a long test never runs during another one, nor during a scrub of the disk's filesystem.
+  - Any of them from a disk's page, at once and whatever the hours: the short self-test, the long one in segments
+    (selective self-tests: exact progress, pause and resume; the default for a full read) or in one run (the disk's
+    extended self-test), and the conveyance self-test, which is never scheduled. Whichever long test reads the whole
+    disk counts for the schedule, and closes a pass under way it made needless. A test the disk reports in steps of
+    10% shows an estimate between them, marked as one.
+  - **Run early** on the Schedule page makes a task due now: it starts in its next hours, once nothing holds it back.
   - A sleeping disk is never woken just to be read.
   - The Schedule page lists every planned task: when it last ran, when it is due, and what it waits for.
 - **btrfs scrubs:**
@@ -313,7 +319,7 @@ Priorities are ntfy's: `min`, `low`, `default`, `high`, `max`, or 1 to 5.
   disk already in that state; the agent out of reach for two minutes, and back again. A disk's status is noted when
   Spindle first sees it, not notified; a failed self-test and errors a scrub finds are notified with the test or
   scrub.
-- **Self-tests** (`tests`): short and long tests and the slices of a long pass, when they start and when they end,
+- **Self-tests** (`tests`): short, long and conveyance tests and the slices of a long pass, when they start and when they end,
   with how they ended. A test started outside Spindle counts once Spindle sees it (one that ran between two
   readings, when it ended in the last two hours).
 - **Scrubs** (`scrubs`): when a scrub starts and when it is over (finished with or without errors, canceled,

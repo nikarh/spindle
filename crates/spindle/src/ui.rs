@@ -35,6 +35,7 @@ fn json(value: impl Serialize) -> Result<Value, RpcError> {
     serde_json::to_value(value).map_err(internal)
 }
 
+#[allow(clippy::too_many_lines, reason = "one arm per method of the protocol")]
 pub async fn call(app: &Arc<App>, call: Call) -> Result<Value, RpcError> {
     match call {
         Call::OverviewGet => json(overview(app).await?),
@@ -71,22 +72,26 @@ pub async fn call(app: &Arc<App>, call: Call) -> Result<Value, RpcError> {
             Ok(Value::Null)
         }
         Call::DeviceTest(p) => {
-            let kind = TestKind::parse(&p.kind)
-                .filter(|k| *k != TestKind::Selective)
-                .ok_or_else(|| error(ErrorCode::BadRequest, "kind: short or long"))?;
-            app.start_test(p.id, kind, "manual", None, None)
-                .await
-                .map_err(|e| error(ErrorCode::Conflict, e))?;
-            Ok(Value::Null)
-        }
-        Call::DevicePassResume(p) => {
-            app.resume_pass(p.id)
+            let kind = match p.kind.as_str() {
+                "segments" => None,
+                kind => Some(
+                    TestKind::parse(kind)
+                        .filter(|k| *k != TestKind::Selective)
+                        .ok_or_else(|| {
+                            error(
+                                ErrorCode::BadRequest,
+                                "kind: short, long, conveyance or segments",
+                            )
+                        })?,
+                ),
+            };
+            app.test_now(p.id, kind)
                 .await
                 .map_err(|e| error(ErrorCode::Conflict, e))?;
             Ok(Value::Null)
         }
         Call::DeviceTestAbort(p) => {
-            app.abort_test(p.id)
+            app.stop_test(p.id)
                 .await
                 .map_err(|e| error(ErrorCode::Conflict, e))?;
             Ok(Value::Null)
@@ -128,6 +133,16 @@ pub async fn call(app: &Arc<App>, call: Call) -> Result<Value, RpcError> {
             app.cancel_scrub(p.id)
                 .await
                 .map_err(|e| error(ErrorCode::Conflict, e))?;
+            Ok(Value::Null)
+        }
+        Call::ScheduleRunEarly(p) => {
+            if !matches!(p.task.as_str(), "short" | "long" | "scrub") {
+                return Err(error(ErrorCode::BadRequest, "task: short, long or scrub"));
+            }
+            app.run_early(&p.task, p.id, p.early)
+                .await
+                .map_err(internal)?;
+            app.notify();
             Ok(Value::Null)
         }
         Call::EventsList(p) => json(events(app, &p).await?),
@@ -785,6 +800,9 @@ async fn device(app: &Arc<App>, id: i64) -> Result<DeviceDetail, RpcError> {
         firmware: report.as_ref().map_or_default(|r| r.firmware.clone()),
         short_minutes: report.as_ref().and_then(|r| r.self_test.short_minutes),
         long_minutes: report.as_ref().and_then(|r| r.self_test.long_minutes),
+        conveyance_minutes: report.as_ref().and_then(|r| r.self_test.conveyance_minutes),
+        selective: report.as_ref().is_some_and(|r| r.self_test.selective),
+        conveyance: report.as_ref().is_some_and(|r| r.self_test.conveyance),
         device: built.summary,
         attributes,
         tests: tests(app, id, 100).await?,

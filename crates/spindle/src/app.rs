@@ -40,13 +40,36 @@ pub struct Disk {
     pub last_ok: Option<i64>,
     pub power_on_hours: Option<i64>,
     pub testing: bool,
-    pub supports_tests: bool,
-    /// Selective self-tests (ranges of sectors) work: long passes go in slices.
-    pub selective: bool,
-    /// How long the disk says a long test takes.
-    pub long_minutes: Option<i64>,
+    pub tests: TestSupport,
     /// Logical sectors.
     pub sectors: i64,
+}
+
+/// Which self-tests a disk runs, and how long it says they take.
+#[derive(Debug, Clone, Default)]
+pub struct TestSupport {
+    pub supported: bool,
+    /// Selective self-tests (ranges of sectors) work: long passes go in slices.
+    pub selective: bool,
+    /// The conveyance self-test is supported.
+    pub conveyance: bool,
+    /// Minutes.
+    pub short_minutes: Option<i64>,
+    pub long_minutes: Option<i64>,
+    pub conveyance_minutes: Option<i64>,
+}
+
+impl TestSupport {
+    fn of(test: &smart::SelfTest) -> Self {
+        Self {
+            supported: test.supported,
+            selective: test.selective,
+            conveyance: test.conveyance,
+            short_minutes: test.short_minutes,
+            long_minutes: test.long_minutes,
+            conveyance_minutes: test.conveyance_minutes,
+        }
+    }
 }
 
 /// A scrub Spindle runs (or follows) and what it was asked to do with it.
@@ -89,6 +112,7 @@ pub fn test_name(kind: &str) -> String {
     match kind {
         "short" => "Short self-test".to_owned(),
         "long" => "Long self-test".to_owned(),
+        "conveyance" => "Conveyance self-test".to_owned(),
         "selective" => "Long test slice".to_owned(),
         _ => "Self-test".to_owned(),
     }
@@ -583,9 +607,7 @@ impl App {
         disk.last_ok = Some(ts);
         disk.power_on_hours = power_on_hours;
         disk.testing = testing;
-        disk.supports_tests = report.self_test.supported;
-        disk.selective = report.self_test.selective;
-        disk.long_minutes = report.self_test.long_minutes;
+        disk.tests = TestSupport::of(&report.self_test);
         disk.sectors = sectors;
         if !testing {
             runtime.stopping.remove(&id);
@@ -698,6 +720,9 @@ impl App {
                 )
                 .execute(&self.pool)
                 .await?;
+                if kind == "long" && matches!(status, "passed" | "failed") {
+                    self.supersede_passes(id, test.started_at, ts).await?;
+                }
                 let stopped = status == "aborted" && self.runtime().stopping.contains(&id);
                 let level = match status {
                     "failed" => Level::Failing,
@@ -792,8 +817,44 @@ impl App {
             )
             .execute(&self.pool)
             .await?;
+            if kind == "long" && status != "aborted" {
+                self.supersede_passes(id, at, ts).await?;
+            }
         }
         Ok(st.remaining.is_some())
+    }
+
+    /// Closes a disk's extended pass under way that an extended self-test started after `since` made needless: that
+    /// test read the whole disk (or failed doing so), which is what the pass was for.
+    async fn supersede_passes(
+        &self,
+        device_id: i64,
+        since: i64,
+        ts: i64,
+    ) -> Result<(), sqlx::Error> {
+        let closed = sqlx::query!(
+            "UPDATE long_passes SET status = 'superseded', finished_at = ?
+             WHERE device_id = ? AND status = 'running' AND started_at < ?",
+            ts,
+            device_id,
+            since
+        )
+        .execute(&self.pool)
+        .await?
+        .rows_affected();
+        if closed > 0 {
+            db::event(
+                &self.pool,
+                ts,
+                Some(device_id),
+                None,
+                "test",
+                Level::Ok,
+                "Long pass closed: a long self-test since read the whole disk",
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     /// Notes how far a long pass got when one of its slices is over, and says so (when the slice passed).
@@ -982,10 +1043,13 @@ impl App {
             if disk.testing {
                 return Err("a self-test is running on this disk".to_owned());
             }
+            if kind == TestKind::Conveyance && !disk.tests.conveyance {
+                return Err("this disk doesn't run the conveyance self-test".to_owned());
+            }
             (name.clone(), disk.power_on_hours, disk.sectors)
         };
-        // Not on a disk a scrub reads (a short test is short enough).
-        if kind != TestKind::Short
+        // Not on a disk a scrub reads (a short or conveyance test is short enough).
+        if !matches!(kind, TestKind::Short | TestKind::Conveyance)
             && let Some(busy) = self.overlapping(&[device_id]).await
         {
             return Err(busy);
@@ -993,6 +1057,7 @@ impl App {
         let wire = match kind {
             TestKind::Short => crate::agent::TestKind::Short,
             TestKind::Long => crate::agent::TestKind::Long,
+            TestKind::Conveyance => crate::agent::TestKind::Conveyance,
             TestKind::Selective => crate::agent::TestKind::Selective,
         };
         let answer = self.agent.start_test(&name, wire, range).await?;
@@ -1061,6 +1126,29 @@ impl App {
             .send(&notify::test_started(&disk, device_id, kind, origin, range));
         self.notify();
         Ok(())
+    }
+
+    /// Stops a disk's self-test from the UI (`device.testAbort`). A slice of a long pass pauses the pass: the schedule
+    /// leaves it until it is resumed from the UI.
+    pub async fn stop_test(self: &Arc<Self>, device_id: i64) -> Result<(), String> {
+        let mark = |by: Option<&'static str>| async move {
+            sqlx::query!(
+                "UPDATE long_passes SET paused_by = ? WHERE device_id = ? AND status = 'running'
+                   AND id IN (SELECT pass_id FROM self_tests WHERE device_id = ? AND status = 'running')",
+                by,
+                device_id,
+                device_id
+            )
+            .execute(&self.pool)
+            .await
+            .map_err(|e| e.to_string())
+        };
+        mark(Some("user")).await?;
+        let stopped = self.abort_test(device_id).await;
+        if stopped.is_err() {
+            mark(None).await?;
+        }
+        stopped
     }
 
     pub async fn abort_test(self: &Arc<Self>, device_id: i64) -> Result<(), String> {
@@ -1361,6 +1449,71 @@ pub mod notify_tests {
         assert_eq!(unseen[0].priority, 4);
         read(&app, 101, None, failed).await;
         assert_eq!(drain(&mut more), []);
+    }
+
+    #[tokio::test]
+    async fn a_long_test_that_ends_closes_the_long_pass_it_makes_needless() {
+        let pool = pool("supersede").await;
+        let (app, _messages) = app(&pool);
+        let read = |poh, remaining, log| {
+            let app = Arc::clone(&app);
+            async move {
+                app.store_report("sda", 1000, now(), &report(poh, remaining, log))
+                    .await
+                    .unwrap();
+            }
+        };
+        read(100, None, vec![]).await;
+        let device = sqlx::query_scalar!(r#"SELECT id AS "id!" FROM devices"#)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let day_ago = now() - 86_400;
+        sqlx::query!(
+            "INSERT INTO long_passes (device_id, started_at, sectors, next_lba, status) VALUES (?, ?, 1000, 400, 'running')",
+            device,
+            day_ago
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let pass_status = || async {
+            sqlx::query_scalar!("SELECT status FROM long_passes")
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        };
+
+        // A conveyance test is its own kind, and changes nothing about the pass.
+        read(
+            101,
+            None,
+            vec![entry(TestKind::Conveyance, 101, false, true)],
+        )
+        .await;
+        let kinds = sqlx::query_scalar!("SELECT kind FROM self_tests")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(kinds, ["conveyance"]);
+        assert_eq!(pass_status().await, "running");
+
+        // A long test started after the pass, which reads the whole disk: the pass is closed once it is over.
+        let conveyance = entry(TestKind::Conveyance, 101, false, true);
+        read(
+            102,
+            Some(90),
+            vec![entry(TestKind::Long, 102, true, false), conveyance.clone()],
+        )
+        .await;
+        assert_eq!(pass_status().await, "running");
+        read(
+            110,
+            None,
+            vec![entry(TestKind::Long, 110, false, true), conveyance],
+        )
+        .await;
+        assert_eq!(pass_status().await, "superseded");
     }
 
     #[tokio::test]

@@ -262,7 +262,15 @@ acknowledgements: Array<Acknowledgement>,
 /**
  * How long tests take, minutes, as the disk says.
  */
-shortMinutes: number | null, longMinutes: number | null, schedule: Array<Planned>, 
+shortMinutes: number | null, longMinutes: number | null, conveyanceMinutes: number | null, 
+/**
+ * The disk runs selective self-tests: its long test can go in segments (`device.test`, `segments`).
+ */
+selective: boolean, 
+/**
+ * The disk runs the conveyance self-test.
+ */
+conveyance: boolean, schedule: Array<Planned>, 
 /**
  * What Backblaze's drive statistics say about disks like this one: ATA disks only.
  */
@@ -370,14 +378,19 @@ subject: string,
  */
 origin: string, startedAt: number, 
 /**
- * A paused scrub: who paused it, `schedule` (its hours ended) or `user`.
+ * A paused scrub or long pass: who paused it, `schedule` (its hours ended, or between slices) or `user`.
  */
 pausedBy: string | null, 
 /**
- * Percent done, as far as known: exact from bytes or sectors read (a scrub, a slice, a long pass), in the disk's
- * steps of ten for a whole long or short self-test. The UI shows it to one decimal.
+ * Percent done, as far as known: exact from bytes or sectors read (a scrub, a slice, a long pass); for a whole
+ * short, long or conveyance self-test, which the disk reports in steps of ten, estimated from the time since it
+ * started and the time the disk says it takes, within the step (`estimated`). The UI shows it to one decimal.
  */
 percent: number | null, 
+/**
+ * `percent` is an estimate (see there).
+ */
+estimated: boolean, 
 /**
  * A scrub's bytes read and to read.
  */
@@ -491,7 +504,11 @@ waiting: string | null,
 /**
  * How its latest run went, scheduled or not; `null`: it never ran.
  */
-lastRun: LastRun | null, };
+lastRun: LastRun | null, 
+/**
+ * Asked to run early (`schedule.runEarly`) and not started since: `due` is when that was asked, or earlier.
+ */
+early: boolean, };
 
 export type Scrub = { id: number, 
 /**

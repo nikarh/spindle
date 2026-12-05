@@ -35,6 +35,8 @@ impl Reading {
 pub enum TestKind {
     Short,
     Long,
+    /// Checks for damage from transport: never scheduled.
+    Conveyance,
     /// A long test of a range of sectors: a slice of a long pass.
     Selective,
 }
@@ -44,6 +46,7 @@ impl TestKind {
         match self {
             Self::Short => "short",
             Self::Long => "long",
+            Self::Conveyance => "conveyance",
             Self::Selective => "selective",
         }
     }
@@ -52,6 +55,7 @@ impl TestKind {
         match s {
             "short" => Some(Self::Short),
             "long" => Some(Self::Long),
+            "conveyance" => Some(Self::Conveyance),
             "selective" => Some(Self::Selective),
             _ => None,
         }
@@ -61,7 +65,7 @@ impl TestKind {
 /// An entry of the disk's own self-test log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogEntry {
-    /// `None` for kinds Spindle doesn't run (conveyance, vendor).
+    /// `None` for kinds Spindle doesn't run (vendor, offline data collection).
     pub kind: Option<TestKind>,
     pub description: String,
     pub passed: bool,
@@ -85,9 +89,12 @@ pub struct SelfTest {
     /// How long the disk says its tests take, minutes.
     pub short_minutes: Option<i64>,
     pub long_minutes: Option<i64>,
+    pub conveyance_minutes: Option<i64>,
     pub supported: bool,
     /// Selective self-tests (of a range of sectors) are supported.
     pub selective: bool,
+    /// The conveyance self-test is supported.
+    pub conveyance: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -316,6 +323,8 @@ fn test_kind(description: &str) -> Option<TestKind> {
     let d = description.to_ascii_lowercase();
     if d.contains("short") {
         Some(TestKind::Short)
+    } else if d.contains("conveyance") {
+        Some(TestKind::Conveyance)
     } else if d.contains("selective") {
         Some(TestKind::Selective)
     } else if d.contains("extended") || d.contains("long") {
@@ -334,6 +343,13 @@ fn selective_position(json: &Json) -> Option<i64> {
         .find_map(|span| int_at(span, &["current_lba_min"]))
 }
 
+/// An ATA capability flag of `ata_smart_data.capabilities`.
+fn capability(json: &Json, name: &str) -> bool {
+    at(json, &["ata_smart_data", "capabilities", name])
+        .and_then(Json::as_bool)
+        .unwrap_or_default()
+}
+
 fn self_test(json: &Json) -> SelfTest {
     let mut test = SelfTest::default();
     // ATA: the status byte's high nibble is 0xF while a test runs, the low one the tenths left.
@@ -348,20 +364,14 @@ fn self_test(json: &Json) -> SelfTest {
     if test.remaining.is_some() {
         test.position = selective_position(json);
     }
-    test.selective = at(
-        json,
-        &[
-            "ata_smart_data",
-            "capabilities",
-            "selective_self_test_supported",
-        ],
-    )
-    .and_then(Json::as_bool)
-    .unwrap_or_default();
+    test.selective = capability(json, "selective_self_test_supported");
+    test.conveyance = capability(json, "conveyance_self_test_supported");
     if let Some(minutes) = at(json, &["ata_smart_data", "self_test", "polling_minutes"]) {
         test.short_minutes = int_at(minutes, &["short"]);
         test.long_minutes = int_at(minutes, &["extended"]);
+        test.conveyance_minutes = int_at(minutes, &["conveyance"]);
     }
+
     let table = at(json, &["ata_smart_self_test_log", "extended", "table"])
         .or_else(|| at(json, &["ata_smart_self_test_log", "standard", "table"]))
         .and_then(Json::as_array);
@@ -530,6 +540,16 @@ mod tests {
         assert!(fixture("hdd.json").self_test.selective);
         assert!(!fixture("ssd.json").self_test.selective);
         assert_eq!(test_kind("Selective offline"), Some(TestKind::Selective));
+    }
+
+    #[test]
+    fn conveyance() {
+        let hdd = fixture("hdd.json").self_test;
+        assert!(hdd.conveyance);
+        assert_eq!(hdd.conveyance_minutes, Some(2));
+        assert!(!fixture("ssd.json").self_test.conveyance);
+        assert_eq!(test_kind("Conveyance offline"), Some(TestKind::Conveyance));
+        assert_eq!(TestKind::parse("conveyance"), Some(TestKind::Conveyance));
     }
 
     #[test]

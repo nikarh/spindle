@@ -22,6 +22,8 @@ const SLICE_SHARE: f64 = 0.8;
 /// A slice isn't started with less than this left of the hours.
 const MIN_SLICE: i64 = 15 * 60;
 const DAY: i64 = 86_400;
+/// What a scrub or long pass paused from the UI waits for: the schedule leaves it until it is resumed there.
+const PAUSED_FROM_UI: &str = "Paused from the UI";
 
 pub fn secs(d: Duration) -> i64 {
     i64::try_from(d.as_secs()).unwrap_or(i64::MAX)
@@ -165,6 +167,7 @@ struct Pass {
     started_at: i64,
     sectors: i64,
     next_lba: i64,
+    paused_by: Option<String>,
 }
 
 impl App {
@@ -339,8 +342,22 @@ impl App {
         result
     }
 
-    /// Goes on with a disk's long pass now, from the UI: the rest of it in one selective self-test (`device.passResume`).
-    pub async fn resume_pass(self: &Arc<Self>, device: i64) -> Result<(), String> {
+    /// Starts a self-test from the UI: `kind`, or `None` for the long test in segments ([`Self::run_pass`]).
+    pub async fn test_now(
+        self: &Arc<Self>,
+        device: i64,
+        kind: Option<TestKind>,
+    ) -> Result<(), String> {
+        match kind {
+            None => self.run_pass(device).await,
+            Some(kind) => self.start_test(device, kind, "manual", None, None).await,
+        }
+    }
+
+    /// Reads the rest of a disk now, from the UI, as one selective self-test that the hours don't stop: the long pass
+    /// under way goes on where it got to, or a new one starts from the first sector (`device.test`, `segments`).
+    /// Stopped, the pass keeps what it read, and goes on from there.
+    pub async fn run_pass(self: &Arc<Self>, device: i64) -> Result<(), String> {
         let pass = sqlx::query!(
             r#"SELECT id AS "id!", sectors, next_lba FROM long_passes
                WHERE device_id = ? AND status = 'running' ORDER BY started_at DESC LIMIT 1"#,
@@ -348,18 +365,86 @@ impl App {
         )
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| e.to_string())?
-        .ok_or("this disk has no long pass under way")?;
-        let (first, last) = rest_of_pass(pass.next_lba, pass.sectors)
-            .ok_or("the long pass has nothing left to read")?;
-        self.start_test(
+        .map_err(|e| e.to_string())?;
+        if let Some(pass) = pass {
+            let (first, last) = rest_of_pass(pass.next_lba, pass.sectors)
+                .ok_or("the long pass has nothing left to read")?;
+            self.start_test(
+                device,
+                TestKind::Selective,
+                "manual",
+                Some((first, last)),
+                Some(pass.id),
+            )
+            .await?;
+            let _ = sqlx::query!(
+                "UPDATE long_passes SET paused_by = NULL WHERE id = ?",
+                pass.id
+            )
+            .execute(&self.pool)
+            .await;
+            return Ok(());
+        }
+        let (selective, sectors) = self
+            .runtime()
+            .disks
+            .values()
+            .find(|d| d.id == Some(device))
+            .map(|d| (d.tests.selective, d.sectors))
+            .ok_or("the disk isn't present")?;
+        if !selective || sectors <= 0 {
+            return Err("this disk can't run selective self-tests".to_owned());
+        }
+        let pass = sqlx::query_scalar!(
+            r#"INSERT INTO long_passes (device_id, started_at, sectors, status) VALUES (?, ?, ?, 'running')
+               RETURNING id AS "id!""#,
             device,
-            TestKind::Selective,
-            "manual",
-            Some((first, last)),
-            Some(pass.id),
+            now(),
+            sectors
         )
+        .fetch_one(&self.pool)
         .await
+        .map_err(|e| e.to_string())?;
+        let result = self
+            .start_test(
+                device,
+                TestKind::Selective,
+                "manual",
+                Some((0, sectors - 1)),
+                Some(pass),
+            )
+            .await;
+        if result.is_err() {
+            let _ = sqlx::query!("DELETE FROM long_passes WHERE id = ?", pass)
+                .execute(&self.pool)
+                .await;
+        }
+        result
+    }
+
+    /// Asks a scheduled task to run before it is due, or takes that back (`schedule.runEarly`).
+    pub async fn run_early(&self, task: &str, id: i64, early: bool) -> Result<(), sqlx::Error> {
+        if early {
+            let ts = now();
+            sqlx::query!(
+                "INSERT INTO early_runs (task, subject_id, requested_at) VALUES (?, ?, ?)
+                 ON CONFLICT (task, subject_id) DO UPDATE SET requested_at = excluded.requested_at",
+                task,
+                id,
+                ts
+            )
+            .execute(&self.pool)
+            .await?;
+        } else {
+            sqlx::query!(
+                "DELETE FROM early_runs WHERE task = ? AND subject_id = ?",
+                task,
+                id
+            )
+            .execute(&self.pool)
+            .await?;
+        }
+        Ok(())
     }
 
     /// The latest failed start of a scheduled task.
@@ -586,11 +671,26 @@ impl App {
         )
         .fetch_all(&self.pool)
         .await?;
+        let early: Vec<(String, i64, i64)> =
+            sqlx::query!("SELECT task, subject_id, requested_at FROM early_runs")
+                .fetch_all(&self.pool)
+                .await?
+                .into_iter()
+                .map(|r| (r.task, r.subject_id, r.requested_at))
+                .collect();
+        // A request to run early that no start of its task since used up.
+        let asked = |task: &str, id: i64, started: Option<i64>| {
+            early
+                .iter()
+                .find(|(t, s, _)| t == task && *s == id)
+                .map(|(_, _, at)| *at)
+                .filter(|at| started.is_none_or(|s| s < *at))
+        };
         let mut out = Vec::new();
 
         for (name, disk) in &disks {
             let Some(id) = disk.id else { continue };
-            if !disk.supports_tests {
+            if !disk.tests.supported {
                 continue;
             }
             let Some(row) =
@@ -612,7 +712,8 @@ impl App {
                 )
                 .fetch_one(&self.pool)
                 .await?;
-                let due = last.map_or(ts, |l| l + secs(every));
+                let early = asked("short", id, last);
+                let due = early_due(last.map_or(ts, |l| l + secs(every)), early);
                 let running = disk.testing
                     && sqlx::query_scalar!(
                         "SELECT COUNT(*) FROM self_tests WHERE device_id = ? AND kind = 'short' AND status = 'running'",
@@ -649,6 +750,7 @@ impl App {
                         note: None,
                         waiting: waiting.filter(|_| due <= ts && in_hours(hours, ts)),
                         last_run: self.last_short(id).await?,
+                        early: early.is_some(),
                     },
                     action: Some(Action::Short(id)),
                 });
@@ -657,7 +759,7 @@ impl App {
             let Some(every) = schedule.long else { continue };
             let pass = sqlx::query_as!(
                 Pass,
-                r#"SELECT id AS "id!", started_at, sectors, next_lba FROM long_passes
+                r#"SELECT id AS "id!", started_at, sectors, next_lba, paused_by FROM long_passes
                    WHERE device_id = ? AND status = 'running' ORDER BY started_at DESC LIMIT 1"#,
                 id
             )
@@ -673,15 +775,25 @@ impl App {
             )
             .fetch_one(&self.pool)
             .await?;
+            let started = sqlx::query_scalar!(
+                r#"SELECT MAX(at) AS "at: i64" FROM (
+                       SELECT started_at AS at FROM long_passes WHERE device_id = ?1
+                       UNION ALL
+                       SELECT started_at AS at FROM self_tests WHERE device_id = ?1 AND kind IN ('long', 'selective'))"#,
+                id
+            )
+            .fetch_one(&self.pool)
+            .await?;
+            let early = asked("long", id, started);
             let due = match &pass {
                 Some(pass) => pass.started_at,
-                None => last.map_or(ts, |l| l + secs(every)),
+                None => early_due(last.map_or(ts, |l| l + secs(every)), early),
             };
             let running = long_running.contains(&id);
             let window = length(hours);
-            let long_secs = disk.long_minutes.map(|m| m * 60);
+            let long_secs = disk.tests.long_minutes.map(|m| m * 60);
             let fits = long_secs.is_none_or(|l| l * 10 <= window * 9);
-            let slices = pass.is_some() || (disk.selective && !fits && disk.sectors > 0);
+            let slices = pass.is_some() || (disk.tests.selective && !fits && disk.sectors > 0);
             let left = if in_hours(hours, ts) {
                 hours_end(hours, ts) - ts
             } else {
@@ -728,6 +840,11 @@ impl App {
             };
             let waiting = if running {
                 None
+            } else if pass
+                .as_ref()
+                .is_some_and(|p| p.paused_by.as_deref() == Some("user"))
+            {
+                Some(PAUSED_FROM_UI.to_owned())
             } else if disk.testing {
                 Some("Another self-test runs on this disk".to_owned())
             } else if let Some(reason) = unreadable {
@@ -781,8 +898,10 @@ impl App {
                     paused: pass.is_some() && !running,
                     progress,
                     note,
-                    waiting: waiting.filter(|_| due <= ts && in_hours(hours, ts)),
+                    waiting: waiting
+                        .filter(|w| due <= ts && (in_hours(hours, ts) || w == PAUSED_FROM_UI)),
                     last_run: self.last_long(id, disk.testing).await?,
+                    early: early.is_some(),
                 },
                 action,
             });
@@ -808,6 +927,7 @@ impl App {
             .fetch_optional(&self.pool)
             .await?;
             let running = scrubbing.contains(id);
+            let early = asked("scrub", *id, latest.as_ref().map(|l| l.started_at));
             let due = if let (Some(_), Some(latest)) = (&paused, &latest) {
                 latest.started_at
             } else {
@@ -816,7 +936,10 @@ impl App {
                     .as_ref()
                     .filter(|l| matches!(l.status.as_str(), "failed" | "canceled" | "interrupted"))
                     .and_then(|l| l.finished_at);
-                ended_early.map_or(due, |at| due.max(at + crate::app::RETRY))
+                early_due(
+                    ended_early.map_or(due, |at| due.max(at + crate::app::RETRY)),
+                    early,
+                )
             };
             #[allow(clippy::cast_precision_loss, reason = "a percentage")]
             let progress = latest
@@ -831,7 +954,7 @@ impl App {
                 .as_ref()
                 .is_some_and(|(_, by, _)| by.as_deref() == Some("user"))
             {
-                Some("Paused from the UI".to_owned())
+                Some(PAUSED_FROM_UI.to_owned())
             } else if fs.mountpoint.is_none() {
                 Some("Not mounted".to_owned())
             } else if !scrubbing.is_empty() {
@@ -863,10 +986,10 @@ impl App {
                     progress,
                     note: None,
                     // Outside its hours they are what it waits for (paused from the UI, it waits for that).
-                    waiting: waiting.filter(|w| {
-                        due <= ts && (in_hours(hours, ts) || w == "Paused from the UI")
-                    }),
+                    waiting: waiting
+                        .filter(|w| due <= ts && (in_hours(hours, ts) || w == PAUSED_FROM_UI)),
                     last_run: self.last_scrub(*id).await?,
+                    early: early.is_some(),
                 },
                 action: Some(if paused.is_some() {
                     Action::Resume(*id)
@@ -887,6 +1010,11 @@ fn long_next(hours: Hours, due: i64, ts: i64, held: bool) -> i64 {
     } else {
         next_in(hours, due.max(ts))
     }
+}
+
+/// When a task is due, asked to run early (at `asked`) or not.
+fn early_due(due: i64, asked: Option<i64>) -> i64 {
+    asked.map_or(due, |at| due.min(at))
 }
 
 /// The sectors a long pass has left to read, from where it got to to the disk's last sector, if any.

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO long_passes (device_id, started_at, sectors, next_lba, status) VALUES (?, ?, 1000, 400, 'running')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "c28a87afff2411d79c2104cf4114779bed450043bb3eb00f5b6df5a2bb4bb229"
+}

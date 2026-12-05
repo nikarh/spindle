@@ -81,12 +81,12 @@ type Mutating =
   | 'device.acknowledge'
   | 'device.test'
   | 'device.testAbort'
-  | 'device.passResume'
   | 'device.forget'
   | 'scrub.start'
   | 'scrub.pause'
   | 'scrub.resume'
   | 'scrub.cancel'
+  | 'schedule.runEarly'
 
 /** A call that changes something: everything shown is refetched after it, and a failure is reported. */
 export function useAction<M extends Mutating>(method: M, success?: string) {

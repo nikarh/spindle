@@ -21,13 +21,13 @@ interface Results {
   'device.acknowledge': null
   'device.test': null
   'device.testAbort': null
-  'device.passResume': null
   'device.forget': null
   'filesystem.get': FilesystemDetail
   'scrub.start': null
   'scrub.pause': null
   'scrub.resume': null
   'scrub.cancel': null
+  'schedule.runEarly': null
   'events.list': Event[]
   unsubscribe: null
 }

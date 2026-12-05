@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.device_id, p.started_at, p.sectors, p.next_lba, d.name, d.capacity FROM long_passes p\n               JOIN devices d ON d.id = p.device_id\n               WHERE p.status = 'running'\n                 AND NOT EXISTS (SELECT 1 FROM self_tests t WHERE t.pass_id = p.id AND t.status = 'running')\n               ORDER BY p.started_at",
+  "query": "SELECT p.device_id, p.started_at, p.sectors, p.next_lba, p.paused_by, d.name, d.capacity FROM long_passes p\n               JOIN devices d ON d.id = p.device_id\n               WHERE p.status = 'running'\n                 AND NOT EXISTS (SELECT 1 FROM self_tests t WHERE t.pass_id = p.id AND t.status = 'running')\n               ORDER BY p.started_at",
   "describe": {
     "columns": [
       {
@@ -48,8 +48,19 @@
         }
       },
       {
-        "name": "name",
+        "name": "paused_by",
         "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "long_passes",
+            "name": "paused_by"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +71,7 @@
       },
       {
         "name": "capacity",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -78,9 +89,10 @@
       false,
       false,
       false,
+      true,
       false,
       false
     ]
   },
-  "hash": "e59b8cb34555f865adf878c6a0cdb6b279015c8d2050ac54ee4cd349f3cb8fff"
+  "hash": "5c57d7ce99356e4af45bb7e58aa82287865c19534c964032e45ac961bd78ab27"
 }

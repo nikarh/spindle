@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO early_runs (task, subject_id, requested_at) VALUES (?, ?, ?)\n                 ON CONFLICT (task, subject_id) DO UPDATE SET requested_at = excluded.requested_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "b417197f39f83ab9ccfa8cefa116cb99016e98f9f2e6f667c2411884bb94215b"
+}

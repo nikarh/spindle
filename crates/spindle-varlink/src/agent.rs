@@ -161,6 +161,7 @@ pub struct ScrubLog {
 pub enum TestKind {
     Short,
     Long,
+    Conveyance,
     Selective,
 }
 

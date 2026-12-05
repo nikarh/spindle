@@ -242,6 +242,7 @@ impl Service {
         let test = match (kind, range) {
             (TestKind::Short, None) => "short".to_owned(),
             (TestKind::Long, None) => "long".to_owned(),
+            (TestKind::Conveyance, None) => "conveyance".to_owned(),
             (TestKind::Selective, Some((first, last)))
                 if 0 <= first && first <= last && last < disk.sectors =>
             {

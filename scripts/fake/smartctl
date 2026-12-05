@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # A stand-in for smartctl in development: answers from tests/fixtures/smartctl by device name (dev/devices.map),
-# and runs self-tests that take a minute (short), five (long) or a minute and a half (a selective range).
+# and runs self-tests that take a minute (short), two (conveyance), five (long) or a minute and a half (a selective
+# range).
 set -euo pipefail
 dev="${SPINDLE_DEV_DIR:?}"
 device="${*: -1}"
@@ -31,7 +32,7 @@ now=$(date +%s)
 running=""
 if [ -f "$state.test" ]; then
   read -r kind start < "$state.test"
-  length=$(case "$kind" in short) echo 60 ;; selective) echo 90 ;; *) echo 300 ;; esac)
+  length=$(case "$kind" in short) echo 60 ;; conveyance) echo 120 ;; selective) echo 90 ;; *) echo 300 ;; esac)
   if [ $((now - start)) -ge "$length" ]; then
     echo "$kind $start done" >> "$state.log"; rm "$state.test"
   else
@@ -49,12 +50,13 @@ jq --arg running "$running" --rawfile log <(cat "$state.log" 2>/dev/null || true
       else . end)
   | if $running != "" then
       ($running | split(" ")) as $r
-      | .ata_smart_data.self_test.status = {value: (240 + (($r[1] | tonumber) / 10 | floor)), string: "in progress", remaining_percent: ($r[1] | tonumber)}
+      | .ata_smart_data.self_test.status = {value: (240 + (($r[1] | tonumber) / 10 | floor)), string: "in progress", remaining_percent: ((($r[1] | tonumber) / 10 | floor) * 10)}
     else . end
   | .ata_smart_self_test_log.extended.table = (
       [ $entries | reverse[] | {
           type: (if .[0] == "short" then {value: 1, string: "Short offline"}
                  elif .[0] == "selective" then {value: 4, string: "Selective offline"}
+                 elif .[0] == "conveyance" then {value: 3, string: "Conveyance offline"}
                  else {value: 2, string: "Extended offline"} end),
           status: (if .[2] == "aborted" then {value: 16, string: "Aborted by host", passed: false}
                    else {value: 0, string: "Completed without error", passed: true} end),

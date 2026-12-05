@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT MAX(at) AS \"at: i64\" FROM (\n                       SELECT started_at AS at FROM long_passes WHERE device_id = ?1\n                       UNION ALL\n                       SELECT started_at AS at FROM self_tests WHERE device_id = ?1 AND kind IN ('long', 'selective'))",
+  "describe": {
+    "columns": [
+      {
+        "name": "at: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "1223ac12ff26de36fa04afadb8a747b22a9767fe583ac622dcc6bdbed2da1a26"
+}

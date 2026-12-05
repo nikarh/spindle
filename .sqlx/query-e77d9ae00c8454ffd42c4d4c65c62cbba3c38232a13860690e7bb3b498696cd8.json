@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE long_passes SET status = 'superseded', finished_at = ?\n             WHERE device_id = ? AND status = 'running' AND started_at < ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "e77d9ae00c8454ffd42c4d4c65c62cbba3c38232a13860690e7bb3b498696cd8"
+}

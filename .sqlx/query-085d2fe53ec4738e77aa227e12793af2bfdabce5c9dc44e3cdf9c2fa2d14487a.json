@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM early_runs WHERE task = ? AND subject_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "085d2fe53ec4738e77aa227e12793af2bfdabce5c9dc44e3cdf9c2fa2d14487a"
+}

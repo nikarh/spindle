@@ -10,9 +10,15 @@ function names(disks: JobDisk[]): string {
   return `${n.slice(0, -1).join(', ')} and ${n.at(-1) ?? ''}`
 }
 
+/** How far a job is: exact, or an estimate (a test the disk reports in steps of ten), which says so. */
+export function jobProgress(job: Job): string {
+  if (job.percent === null) return ''
+  return job.estimated ? `≈${progress(Math.floor(job.percent))} (est.)` : progress(job.percent)
+}
+
 /** A running job in words: "sda runs a long self-test, 42% done". */
 export function describe(job: Job, on: JobDisk[] = []): string {
-  const done = job.percent === null ? '' : `, ${progress(job.percent)} done`
+  const done = job.percent === null ? '' : `, ${jobProgress(job)} done`
   switch (job.kind) {
     case 'scrub':
       return on.length === 0
@@ -24,6 +30,8 @@ export function describe(job: Job, on: JobDisk[] = []): string {
       return `${job.subject} runs a slice of its long self-test${done}`
     case 'short':
       return `${job.subject} runs a short self-test${done}`
+    case 'conveyance':
+      return `${job.subject} runs a conveyance self-test${done}`
     case 'pass':
       return `${job.subject}’s long pass is paused${done}`
     default:

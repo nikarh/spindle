@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE long_passes SET paused_by = NULL WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "4508e79f9cbf86327eec9eedd19edc44c1d3ee6cfee8c4281a8f33dad4ed4ea2"
+}
