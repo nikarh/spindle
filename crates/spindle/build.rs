@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 
 fn main() {
     println!("cargo::rerun-if-env-changed=SPINDLE_VERSION_SUFFIX");
+    // `sqlx::migrate!` embeds the migrations: with a build script, a new one is only seen when cargo is told to look.
+    println!("cargo::rerun-if-changed=migrations");
     let suffix = std::env::var("SPINDLE_VERSION_SUFFIX").unwrap_or_default();
     let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
     println!("cargo::rustc-env=SPINDLE_VERSION={version}{suffix}");
