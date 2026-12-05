@@ -103,8 +103,9 @@ impl Default for Smart {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Schedule {
-    /// Local hours in which scheduled work runs: self-tests start, long tests and scrubs run (a scrub still running
-    /// when they end is paused until the next day, a long test is stopped and goes on from where it got).
+    /// Local hours in which scheduled work runs: self-tests start, extended self-tests and scrubs run (a scrub still
+    /// running when they end is paused until the next day, a segment of an extended self-test is stopped and the next
+    /// one goes on from where it got).
     pub hours: Hours,
 }
 
@@ -122,9 +123,9 @@ pub struct Tests {
     /// How often each disk runs a short self-test (a minute or two). `off`: never.
     #[serde(with = "optional_duration")]
     pub short: Option<Duration>,
-    /// How often each disk's whole surface is read by long self-tests: in one test when it fits in the hours, else
-    /// in slices (selective tests) over as many days as it takes. One disk at a time, never during a scrub. `off`:
-    /// never.
+    /// How often each disk's whole surface is read by extended self-tests: in one test when it fits in the hours, else
+    /// in segments (selective self-tests) over as many days as it takes. One disk at a time, never during a scrub.
+    /// `off`: never.
     #[serde(with = "optional_duration")]
     pub long: Option<Duration>,
 }

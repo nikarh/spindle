@@ -106,13 +106,13 @@ pub struct App {
     wake: Notify,
 }
 
-/// A self-test's kind, for events: `Long self-test`, `Long test slice`.
+/// A self-test's kind, for events: `Extended self-test`, `Extended self-test segment`.
 pub fn test_name(kind: &str) -> String {
     match kind {
         "short" => "Short self-test".to_owned(),
-        "long" => "Long self-test".to_owned(),
+        "long" => "Extended self-test".to_owned(),
         "conveyance" => "Conveyance self-test".to_owned(),
-        "selective" => "Long test slice".to_owned(),
+        "selective" => "Extended self-test segment".to_owned(),
         _ => "Self-test".to_owned(),
     }
 }
@@ -857,7 +857,7 @@ impl App {
                 None,
                 "test",
                 Level::Ok,
-                "Long pass closed: a long self-test since read the whole disk",
+                "Extended self-test in segments closed: an extended self-test since read the whole disk",
             )
             .await?;
         }
@@ -889,13 +889,15 @@ impl App {
                     && row.sectors > 0
                 {
                     let percent = i128::from(row.next_lba) * 100 / i128::from(row.sectors);
-                    note = Some(format!("The long pass has read {percent}% of the disk."));
+                    note = Some(format!(
+                        "The extended self-test in segments has read {percent}% of the disk."
+                    ));
                 }
                 if let Some(row) = row
                     && row.next_lba >= row.sectors
                 {
                     note = Some(
-                        "The long pass is over: every sector was read without error.".to_owned(),
+                        "The extended self-test in segments is over: every sector was read without error.".to_owned(),
                     );
                     sqlx::query!(
                         "UPDATE long_passes SET status = 'passed', finished_at = ? WHERE id = ?",
@@ -911,7 +913,7 @@ impl App {
                         None,
                         "test",
                         Level::Ok,
-                        "Long pass passed: every sector was read without error",
+                        "Extended self-test in segments passed: every sector was read without error",
                     )
                     .await?;
                 }

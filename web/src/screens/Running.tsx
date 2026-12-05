@@ -109,7 +109,7 @@ function ScrubActions({ job, blocked }: { job: Job; blocked: string | null }) {
 
 /** A long pass between its slices: going on now reads the rest of the disk in one test. */
 function PassActions({ job, blocked }: { job: Job; blocked: string | null }) {
-  const resume = useAction('device.test', `Long pass of ${job.subject} goes on`)
+  const resume = useAction('device.test', `Extended self-test of ${job.subject} goes on`)
   return (
     <Button
       size="sm"
@@ -135,9 +135,9 @@ function PassActions({ job, blocked }: { job: Job; blocked: string | null }) {
 function abortText(job: Job): string {
   switch (job.kind) {
     case 'long':
-      return `A long self-test can’t go on where it stopped: the next one reads the disk from the start${job.percent === null || job.percent === 0 ? '' : `, and the ${jobProgress(job)} read so far is lost`}.`
+      return `An extended self-test can’t go on where it stopped: the next one reads the disk from the start${job.percent === null || job.percent === 0 ? '' : `, and the ${jobProgress(job)} read so far is lost`}.`
     case 'selective':
-      return 'The long pass keeps what it has read: it resumes from here, from the menu or in its next hours.'
+      return 'An extended self-test in segments keeps what it has read: it resumes from here, from the menu or in its next hours.'
     default:
       return 'It is recorded as aborted.'
   }
@@ -146,7 +146,10 @@ function abortText(job: Job): string {
 function TestActions({ job }: { job: Job }) {
   // A slice of a long pass keeps its place: stopping it pauses the pass.
   const pause = job.kind === 'selective'
-  const abort = useAction('device.testAbort', pause ? 'Long pass paused' : 'Self-test stopped')
+  const abort = useAction(
+    'device.testAbort',
+    pause ? 'Extended self-test paused' : 'Self-test stopped',
+  )
   return (
     <ConfirmButton
       size="sm"
@@ -177,7 +180,7 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
     state =
       job.pausedBy === 'user'
         ? 'Paused from here: goes on when resumed'
-        : 'Paused: the next slice goes on in its hours'
+        : 'Paused: the next segment goes on in its hours'
   else if (paused)
     state = job.pausedBy === 'user' ? 'Paused from here' : 'Paused: goes on in its next hours'
   else if (job.asleep) state = 'Disk asleep'
@@ -227,7 +230,7 @@ function JobRow({ job, jobs, now }: { job: Job; jobs: Job[]; now: number }) {
             {state}
             {job.percent === null
               ? ''
-              : `, ${jobProgress(job, now)} ${job.kind === 'selective' ? 'of this slice' : pass ? 'of the disk read' : 'done'}`}
+              : `, ${jobProgress(job, now)} ${job.kind === 'selective' ? 'of this segment' : pass ? 'of the disk read' : 'done'}`}
           </span>
           {job.bytesTotal > 0 && (
             <span>

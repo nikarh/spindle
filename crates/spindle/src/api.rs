@@ -172,9 +172,9 @@ pub struct AcknowledgeParams {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "rpc.ts"))]
 pub struct TestParams {
     pub id: i64,
-    /// `short`, `long` (the disk's extended self-test, in one run), `conveyance`, or `segments`: the disk's long pass
-    /// under way goes on where it got to, or a new one starts, read now to its end as one selective self-test that
-    /// the schedule's hours don't stop. Stopped, the pass keeps what it read and goes on from there.
+    /// `short`, `long` (the disk's extended self-test, in one run), `conveyance`, or `segments`: the disk's extended
+    /// self-test in segments under way goes on where it got to, or a new one starts, read now to its end as one
+    /// selective self-test that the schedule's hours don't stop. Stopped, it keeps what it read and goes on from there.
     pub kind: String,
 }
 
@@ -220,18 +220,18 @@ pub struct Overview {
     pub schedule: Vec<Planned>,
     pub settings: Settings,
     pub agent: AgentStatus,
-    /// What runs now: scrubs (running or paused) first, then self-tests, then paused long passes.
+    /// What runs now: scrubs (running or paused) first, then self-tests, then paused extended self-tests in segments.
     pub jobs: Vec<Job>,
 }
 
-/// A scrub that runs or is paused, a self-test that runs, or a long pass between its slices.
+/// A scrub that runs or is paused, a self-test that runs, or an extended self-test in segments between its segments.
 #[derive(Debug, Serialize, Clone, PartialEq)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
 #[serde(rename_all = "camelCase")]
 pub struct Job {
-    /// `scrub`, `pass` (a long pass under way with no slice running: paused until its next hours), or the self-test's
-    /// kind: `short`, `long`, `selective` (a slice of a long pass) or `unknown` (found running, started by something
-    /// else).
+    /// `scrub`, `pass` (an extended self-test in segments under way with no segment running: paused until its next
+    /// hours), or the self-test's kind: `short`, `long`, `selective` (a segment of an extended self-test) or `unknown`
+    /// (found running, started by something else).
     pub kind: String,
     pub device_id: Option<i64>,
     pub filesystem_id: Option<i64>,
@@ -242,11 +242,13 @@ pub struct Job {
     /// `schedule`, `manual`, `external` (a scrub something else started) or `drive` (a test the disk's log shows).
     pub origin: String,
     pub started_at: i64,
-    /// A paused scrub or long pass: who paused it, `schedule` (its hours ended, or between slices) or `user`.
+    /// A paused scrub or extended self-test in segments: who paused it, `schedule` (its hours ended, or between
+    /// segments) or `user`.
     pub paused_by: Option<String>,
-    /// Percent done, as far as known: exact from bytes or sectors read (a scrub, a slice, a long pass); for a whole
-    /// short, long or conveyance self-test, which the disk reports in steps of ten, estimated from the time since it
-    /// started and the time the disk says it takes, within the step (`estimated`). The UI shows it to one decimal.
+    /// Percent done, as far as known: exact from bytes or sectors read (a scrub, a segment, an extended self-test in
+    /// segments); for a whole short, long or conveyance self-test, which the disk reports in steps of ten, estimated
+    /// from the time since it started and the time the disk says it takes, within the step (`estimated`). The UI shows
+    /// it to one decimal.
     pub percent: Option<f64>,
     /// `percent` is an estimate (see there).
     pub estimated: bool,
@@ -256,14 +258,14 @@ pub struct Job {
     /// A scrub's bytes read and to read.
     pub bytes_done: i64,
     pub bytes_total: i64,
-    /// The sectors a slice of a long pass reads.
+    /// The sectors a segment of an extended self-test reads.
     pub first_lba: Option<i64>,
     pub last_lba: Option<i64>,
     /// A self-test whose disk sleeps: it isn't woken to be read, so its progress is as of `read_at`.
     pub asleep: bool,
     /// When the disk was last read awake.
     pub read_at: Option<i64>,
-    /// A long job (a scrub, a long self-test or slice): no other one starts on its disks while it runs.
+    /// A long job (a scrub, an extended self-test or a segment of one): no other one starts on its disks while it runs.
     pub long: bool,
 }
 
@@ -284,7 +286,7 @@ pub struct Settings {
     pub interval: i64,
     /// Seconds between short tests of a disk; `null`: off.
     pub short_every: Option<i64>,
-    /// Seconds between long passes over a disk; `null`: off.
+    /// Seconds between extended self-tests of a disk; `null`: off.
     pub long_every: Option<i64>,
     pub scrub_every: Option<i64>,
     /// Local hours in which scheduled work runs, `start-end`.
@@ -352,7 +354,7 @@ pub struct Acknowledgement {
 #[serde(rename_all = "camelCase")]
 pub struct SelfTest {
     pub id: i64,
-    /// `short`, `long`, `selective` (a slice of a long pass) or `unknown`.
+    /// `short`, `long`, `selective` (a segment of an extended self-test) or `unknown`.
     pub kind: String,
     /// `schedule`, `manual` or `drive` (found in the disk's log: started by something else).
     pub origin: String,
@@ -438,11 +440,11 @@ pub struct DeviceDetail {
     pub tests: Vec<SelfTest>,
     /// Newest first.
     pub acknowledgements: Vec<Acknowledgement>,
-    /// How long tests take, minutes, as the disk says.
+    /// How long its self-tests take, minutes, as the disk says.
     pub short_minutes: Option<i64>,
     pub long_minutes: Option<i64>,
     pub conveyance_minutes: Option<i64>,
-    /// The disk runs selective self-tests: its long test can go in segments (`device.test`, `segments`).
+    /// The disk runs selective self-tests: its extended self-test can go in segments (`device.test`, `segments`).
     pub selective: bool,
     /// The disk runs the conveyance self-test.
     pub conveyance: bool,
@@ -742,11 +744,11 @@ pub struct Planned {
     /// The earliest time it may start or go on: due, moved into its hours.
     pub next: i64,
     pub running: bool,
-    /// A scrub paused (until its next hours, or from the UI), or a long pass between slices.
+    /// A scrub paused (until its next hours, or from the UI), or an extended self-test in segments between segments.
     pub paused: bool,
-    /// Percent done of a scrub or long pass under way, exact (the UI shows it to one decimal).
+    /// Percent done of a scrub or extended self-test in segments under way, exact (the UI shows it to one decimal).
     pub progress: Option<f64>,
-    /// How it runs, when that needs saying: "In slices over about 4 days".
+    /// How it runs, when that needs saying: "In segments over about 4 days".
     pub note: Option<String>,
     /// Why it waits although due (another test, a scrub, the disk is asleep...).
     pub waiting: Option<String>,
@@ -776,7 +778,7 @@ pub struct LastRun {
 #[serde(rename_all = "camelCase")]
 pub enum Outcome {
     Running,
-    /// Stopped to go on later: a scrub paused, a long pass between slices.
+    /// Stopped to go on later: a scrub paused, an extended self-test in segments between segments.
     Paused,
     /// Done, and found nothing it couldn't repair.
     Passed,

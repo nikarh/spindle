@@ -24,11 +24,11 @@
 # exclude = []
 
 [schedule]
-# The local hours scheduled work runs in: tests start, long tests and scrubs run.
+# The local hours scheduled work runs in: tests start, extended self-tests and scrubs run.
 # hours = "8-13"
 
 [tests]
-# How often each disk runs a short self-test, and how often its whole surface is read by long ones ("off": never).
+# How often each disk runs a short self-test, and how often its whole surface is read by an extended self-test ("off": never).
 # short = "30d"
 # long = "180d"
 

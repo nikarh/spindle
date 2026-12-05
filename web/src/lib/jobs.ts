@@ -25,7 +25,7 @@ export function jobProgress(job: Job, now: number = Date.now()): string {
   return job.estimated ? `≈${progress(Math.floor(percent))} (est.)` : progress(percent)
 }
 
-/** A running job in words: "sda runs a long self-test, 42% done". */
+/** A running job in words: "sda runs an extended self-test, 42% done". */
 export function describe(job: Job, on: JobDisk[] = []): string {
   const done = job.percent === null ? '' : `, ${jobProgress(job)} done`
   switch (job.kind) {
@@ -34,21 +34,21 @@ export function describe(job: Job, on: JobDisk[] = []): string {
         ? `${job.subject} is being scrubbed${done}`
         : `${job.subject} is being scrubbed on ${names(on)}${done}`
     case 'long':
-      return `${job.subject} runs a long self-test${done}`
+      return `${job.subject} runs an extended self-test${done}`
     case 'selective':
-      return `${job.subject} runs a slice of its long self-test${done}`
+      return `${job.subject} runs a segment of its extended self-test${done}`
     case 'short':
       return `${job.subject} runs a short self-test${done}`
     case 'conveyance':
       return `${job.subject} runs a conveyance self-test${done}`
     case 'pass':
-      return `${job.subject}’s long pass is paused${done}`
+      return `${job.subject}’s extended self-test in segments is paused${done}`
     default:
       return `${job.subject} runs a self-test something else started${done}`
   }
 }
 
-/** Why a long job (a scrub, a long self-test) on these disks can't start now: one runs on one of them. */
+/** Why a long job (a scrub, an extended self-test) on these disks can't start now: one runs on one of them. */
 export function overlap(jobs: Job[] | undefined, diskIds: number[]): string | null {
   for (const j of jobs ?? []) {
     if (!j.long || j.pausedBy !== null) continue

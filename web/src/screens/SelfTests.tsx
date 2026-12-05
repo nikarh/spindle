@@ -28,7 +28,7 @@ function minutes(m: number | null): string {
   return m < 120 ? `${String(m)} min` : hours(Math.round(m / 60))
 }
 
-/** The tests a disk runs, in the menu's order. `pass`: its long pass under way, if one is. */
+/** The tests a disk runs, in the menu's order. `pass`: its extended self-test in segments under way, if one is. */
 function testsOf(detail: DeviceDetail, pass: Job | undefined): Test[] {
   const long = minutes(detail.longMinutes)
   const tests: Test[] = [

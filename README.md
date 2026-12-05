@@ -56,14 +56,16 @@ The screenshots show made-up disks from the test fixtures, with a year of made-u
 - **Self-tests on a schedule:**
   - A short test every 30 days and a read of the whole surface every 180 days, by default.
   - Everything runs in the allowed hours (08:00–13:00 by default), per disk and per filesystem if you like.
-  - A disk whose long test doesn't fit in the hours is read in **slices** (selective self-tests), one window at a
-    time, until the whole surface is done. A slice still running when the hours end is stopped, and the next one
-    starts where it got to.
-  - One long job at a time: a long test never runs during another one, nor during a scrub of the disk's filesystem.
-  - Any of them from a disk's page, at once and whatever the hours: the short self-test, the long one in segments
-    (selective self-tests: exact progress, pause and resume; the default for a full read) or in one run (the disk's
-    extended self-test), and the conveyance self-test, which is never scheduled. Whichever long test reads the whole
-    disk counts for the schedule, and closes a pass under way it made needless. A test the disk reports in steps of
+  - A disk whose extended self-test doesn't fit in the hours is read in **segments** (selective self-tests), one
+    window at a time, until the whole surface is done. A segment still running when the hours end is stopped, and the
+    next one starts where it got to.
+  - One long job at a time: an extended self-test never runs during another one, nor during a scrub of the disk's
+    filesystem.
+  - Any of them from a disk's page, at once and whatever the hours: the short self-test, the extended one in
+    segments (selective self-tests: exact progress, pause and resume; the default for a full read) or in one run
+    (the disk's own extended self-test), and the conveyance self-test, which is never scheduled. Whichever extended
+    self-test reads the whole disk counts for the schedule, and closes one in segments under way that it made
+    needless. A test the disk reports in steps of
     10% shows an estimate between them, marked as one.
   - **Run early** on the Schedule page makes a task due now: it starts in its next hours, once nothing holds it back.
   - A sleeping disk is never woken just to be read.
@@ -256,7 +258,7 @@ and `0-24` means any time.
 | `smart.wake` | `24h` | A disk asleep through every reading this long is woken to be read, so its values and events don't go stale. `off`: never. |
 | `smart.wake_hours` | `schedule.hours` | The local hours a sleeping disk may be woken in. |
 | `smart.exclude` | `[]` | Kernel names never read (`sdf`). Virtual devices are never read. |
-| `schedule.hours` | `8-13` | When scheduled work runs: tests start, long tests and scrubs run. |
+| `schedule.hours` | `8-13` | When scheduled work runs: tests start, extended self-tests and scrubs run. |
 | `tests.short` | `30d` | A short self-test of each disk this often. `off`: never. |
 | `tests.long` | `180d` | A read of each disk's whole surface this often. `off`: never. |
 | `scrub.every` | `90d` | A scrub of each btrfs filesystem this often. `off`: never (the UI can still start one). |
@@ -279,8 +281,8 @@ hours = "10-13"
 `short`, `long` and `hours` for a disk, `every` and `hours` for a filesystem; what is left out comes from the
 defaults above.
 
-**Long tests.** A disk whose long test (its own estimate) fits in its hours runs a full long test there. Otherwise
-it is read in selective slices sized to what is left of the window. Either way, one long job runs at a time.
+**Extended self-tests.** A disk whose extended self-test (its own estimate) fits in its hours runs it in one run
+there. Otherwise it is read in segments (selective self-tests) sized to what is left of the window. Either way, one long job runs at a time.
 
 **Scrubs.** A scrub runs per btrfs filesystem. When its hours end it is paused, and it is resumed in the next window
 before anything new starts. A scrub started from the UI is not bound by the hours.
@@ -319,7 +321,7 @@ Priorities are ntfy's: `min`, `low`, `default`, `high`, `max`, or 1 to 5.
   disk already in that state; the agent out of reach for two minutes, and back again. A disk's status is noted when
   Spindle first sees it, not notified; a failed self-test and errors a scrub finds are notified with the test or
   scrub.
-- **Self-tests** (`tests`): short, long and conveyance tests and the slices of a long pass, when they start and when they end,
+- **Self-tests** (`tests`): short, extended and conveyance self-tests and the segments of an extended self-test, when they start and when they end,
   with how they ended. A test started outside Spindle counts once Spindle sees it (one that ran between two
   readings, when it ended in the last two hours).
 - **Scrubs** (`scrubs`): when a scrub starts and when it is over (finished with or without errors, canceled,

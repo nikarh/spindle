@@ -1013,7 +1013,10 @@ pub mod tests {
     #[test]
     fn self_test_messages() {
         let started = test_started("MODEL (sda)", 3, "selective", "schedule", Some((100, 199)));
-        assert_eq!(started.title, "MODEL (sda): Long test slice started");
+        assert_eq!(
+            started.title,
+            "MODEL (sda): Extended self-test segment started"
+        );
         assert_eq!(started.message, "Started by the schedule, sectors 100-199.");
         assert_eq!(started.target, Target::Disk(3));
         let end = TestEnd {
@@ -1039,7 +1042,7 @@ pub mod tests {
             note: Some("Run outside Spindle."),
             ..end
         });
-        assert_eq!(failed.title, "MODEL (sda): Long self-test failed");
+        assert_eq!(failed.title, "MODEL (sda): Extended self-test failed");
         assert_eq!(
             failed.message,
             "Completed: read failure, first error at sector 4242. Run outside Spindle."
@@ -1054,7 +1057,7 @@ pub mod tests {
         });
         assert_eq!(
             stopped.title,
-            "MODEL (sda): Long test slice stopped for today"
+            "MODEL (sda): Extended self-test segment stopped for today"
         );
         assert_eq!(stopped.message, "after 1 h.");
     }

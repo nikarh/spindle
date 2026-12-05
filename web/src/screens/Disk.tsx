@@ -410,7 +410,7 @@ function Acknowledge({ detail, onClose }: { detail: DeviceDetail; onClose: () =>
 
 function Actions({ detail }: { detail: DeviceDetail }) {
   const [acknowledging, setAcknowledging] = useState(false)
-  const resumePass = useAction('device.test', 'Long pass goes on')
+  const resumePass = useAction('device.test', 'Extended self-test goes on')
   const abort = useAction('device.testAbort', 'Self-test stopped')
   const forget = useAction('device.forget', 'Forgotten')
   const overview = useOverview()
@@ -456,7 +456,8 @@ function Actions({ detail }: { detail: DeviceDetail }) {
               resumePass.mutate({ id: d.id, kind: 'segments' })
             }}
           >
-            Resume long pass{pass.percent === null ? '' : ` (${progress(pass.percent)} read)`}
+            Resume extended self-test
+            {pass.percent === null ? '' : ` (${progress(pass.percent)} read)`}
           </Button>
         )}
         {d.test === null ? (
@@ -482,9 +483,9 @@ function Actions({ detail }: { detail: DeviceDetail }) {
           >
             <p>
               {d.test.kind === 'long'
-                ? `A long self-test can’t go on where it stopped: the next one reads the disk from the start${running?.percent == null || running.percent === 0 ? '' : `, and the ${jobProgress(running)} read so far is lost`}.`
+                ? `An extended self-test can’t go on where it stopped: the next one reads the disk from the start${running?.percent == null || running.percent === 0 ? '' : `, and the ${jobProgress(running)} read so far is lost`}.`
                 : d.test.kind === 'selective'
-                  ? 'The long pass keeps what it has read: it resumes from here, from the Self-test menu or in its next hours.'
+                  ? 'An extended self-test in segments keeps what it has read: it resumes from here, from the Self-test menu or in its next hours.'
                   : 'It is recorded as aborted.'}
             </p>
           </ConfirmButton>
@@ -512,7 +513,7 @@ function Actions({ detail }: { detail: DeviceDetail }) {
         )}
       </div>
       {blocked !== null && (
-        <div className={classes.blockedLine}>Long tests can&rsquo;t start now: {blocked}</div>
+        <div className={classes.blockedLine}>Extended tests can&rsquo;t start now: {blocked}</div>
       )}
     </>
   )

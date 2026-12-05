@@ -272,11 +272,11 @@ tests: Array<SelfTest>,
  */
 acknowledgements: Array<Acknowledgement>, 
 /**
- * How long tests take, minutes, as the disk says.
+ * How long its self-tests take, minutes, as the disk says.
  */
 shortMinutes: number | null, longMinutes: number | null, conveyanceMinutes: number | null, 
 /**
- * The disk runs selective self-tests: its long test can go in segments (`device.test`, `segments`).
+ * The disk runs selective self-tests: its extended self-test can go in segments (`device.test`, `segments`).
  */
 selective: boolean, 
 /**
@@ -374,13 +374,13 @@ since: number | null, };
 export type Ideal = "low" | "high" | "";
 
 /**
- * A scrub that runs or is paused, a self-test that runs, or a long pass between its slices.
+ * A scrub that runs or is paused, a self-test that runs, or an extended self-test in segments between its segments.
  */
 export type Job = { 
 /**
- * `scrub`, `pass` (a long pass under way with no slice running: paused until its next hours), or the self-test's
- * kind: `short`, `long`, `selective` (a slice of a long pass) or `unknown` (found running, started by something
- * else).
+ * `scrub`, `pass` (an extended self-test in segments under way with no segment running: paused until its next
+ * hours), or the self-test's kind: `short`, `long`, `selective` (a segment of an extended self-test) or `unknown`
+ * (found running, started by something else).
  */
 kind: string, deviceId: number | null, filesystemId: number | null, 
 /**
@@ -396,13 +396,15 @@ subject: string,
  */
 origin: string, startedAt: number, 
 /**
- * A paused scrub or long pass: who paused it, `schedule` (its hours ended, or between slices) or `user`.
+ * A paused scrub or extended self-test in segments: who paused it, `schedule` (its hours ended, or between
+ * segments) or `user`.
  */
 pausedBy: string | null, 
 /**
- * Percent done, as far as known: exact from bytes or sectors read (a scrub, a slice, a long pass); for a whole
- * short, long or conveyance self-test, which the disk reports in steps of ten, estimated from the time since it
- * started and the time the disk says it takes, within the step (`estimated`). The UI shows it to one decimal.
+ * Percent done, as far as known: exact from bytes or sectors read (a scrub, a segment, an extended self-test in
+ * segments); for a whole short, long or conveyance self-test, which the disk reports in steps of ten, estimated
+ * from the time since it started and the time the disk says it takes, within the step (`estimated`). The UI shows
+ * it to one decimal.
  */
 percent: number | null, 
 /**
@@ -419,7 +421,7 @@ estimate: Estimate | null,
  */
 bytesDone: number, bytesTotal: number, 
 /**
- * The sectors a slice of a long pass reads.
+ * The sectors a segment of an extended self-test reads.
  */
 firstLba: number | null, lastLba: number | null, 
 /**
@@ -431,7 +433,7 @@ asleep: boolean,
  */
 readAt: number | null, 
 /**
- * A long job (a scrub, a long self-test or slice): no other one starts on its disks while it runs.
+ * A long job (a scrub, an extended self-test or a segment of one): no other one starts on its disks while it runs.
  */
 long: boolean, };
 
@@ -484,7 +486,7 @@ export type Overview = {
  */
 version: string, now: number, devices: Array<DeviceSummary>, filesystems: Array<FilesystemSummary>, schedule: Array<Planned>, settings: Settings, agent: AgentStatus, 
 /**
- * What runs now: scrubs (running or paused) first, then self-tests, then paused long passes.
+ * What runs now: scrubs (running or paused) first, then self-tests, then paused extended self-tests in segments.
  */
 jobs: Array<Job>, };
 
@@ -513,15 +515,15 @@ due: number,
  */
 next: number, running: boolean, 
 /**
- * A scrub paused (until its next hours, or from the UI), or a long pass between slices.
+ * A scrub paused (until its next hours, or from the UI), or an extended self-test in segments between segments.
  */
 paused: boolean, 
 /**
- * Percent done of a scrub or long pass under way, exact (the UI shows it to one decimal).
+ * Percent done of a scrub or extended self-test in segments under way, exact (the UI shows it to one decimal).
  */
 progress: number | null, 
 /**
- * How it runs, when that needs saying: "In slices over about 4 days".
+ * How it runs, when that needs saying: "In segments over about 4 days".
  */
 note: string | null, 
 /**
@@ -566,7 +568,7 @@ export type ScrubErrors = { readErrors: number, csumErrors: number, verifyErrors
 
 export type SelfTest = { id: number, 
 /**
- * `short`, `long`, `selective` (a slice of a long pass) or `unknown`.
+ * `short`, `long`, `selective` (a segment of an extended self-test) or `unknown`.
  */
 kind: string, 
 /**
@@ -609,7 +611,7 @@ interval: number,
  */
 shortEvery: number | null, 
 /**
- * Seconds between long passes over a disk; `null`: off.
+ * Seconds between extended self-tests of a disk; `null`: off.
  */
 longEvery: number | null, scrubEvery: number | null, 
 /**

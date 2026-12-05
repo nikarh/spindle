@@ -228,9 +228,9 @@ export function Schedule() {
               <p>
                 Scheduled work runs {hoursWindow(settings.hours)} ({settings.timeZone}), unless a
                 disk or filesystem has hours of its own. Short self-tests run{' '}
-                {every(settings.shortEvery)}. Each disk&apos;s whole surface is read by long
-                self-tests {every(settings.longEvery)}: in one test when it fits in the hours, else
-                in slices, one a day, until the last sector is read.
+                {every(settings.shortEvery)}. Each disk&apos;s whole surface is read by an extended
+                self-test {every(settings.longEvery)}: in one run when it fits in the hours, else in
+                segments (selective self-tests), one a day, until the last sector is read.
               </p>
               <p>
                 Btrfs filesystems are scrubbed {every(settings.scrubEvery)}. A scrub still running
@@ -239,9 +239,9 @@ export function Schedule() {
                 few hours later.
               </p>
               <p>
-                The schedule runs one long job at a time: a scrub or a long self-test, never both.
-                What you start here runs at once, whatever the hours, unless a scrub or long
-                self-test already reads one of the same disks.
+                The schedule runs one long job at a time: a scrub or an extended self-test, never
+                both. What you start here runs at once, whatever the hours, unless a scrub or
+                extended self-test already reads one of the same disks.
               </p>
               <p>
                 A rise of an error counter stays a warning for {span(settings.recent)}, then becomes

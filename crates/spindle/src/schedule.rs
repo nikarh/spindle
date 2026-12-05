@@ -222,7 +222,7 @@ impl App {
             if in_hours(hours, ts) || !self.runtime().stopping.insert(slice.device_id) {
                 continue;
             }
-            tracing::info!(disk = %slice.name, %hours, "Stopping the slice of the long pass: its hours ended");
+            tracing::info!(disk = %slice.name, %hours, "Stopping the segment of the extended self-test: its hours ended");
             if let Err(e) = self.abort_test(slice.device_id).await {
                 tracing::warn!(disk = %slice.name, error = %e, "Stopping the self-test failed");
                 self.runtime().stopping.remove(&slice.device_id);
@@ -368,7 +368,7 @@ impl App {
         .map_err(|e| e.to_string())?;
         if let Some(pass) = pass {
             let (first, last) = rest_of_pass(pass.next_lba, pass.sectors)
-                .ok_or("the long pass has nothing left to read")?;
+                .ok_or("the extended self-test in segments has nothing left to read")?;
             self.start_test(
                 device,
                 TestKind::Selective,
@@ -488,7 +488,7 @@ impl App {
         ))
     }
 
-    /// How a disk's latest long self-test or long pass went: a pass between slices is paused, a failed one says
+    /// How a disk's latest extended self-test or long pass went: a pass between slices is paused, a failed one says
     /// what its slice found.
     async fn last_long(
         &self,
@@ -807,10 +807,10 @@ impl App {
                         reason = "a rough count of days"
                     )]
                     let days = (l as f64 / (window as f64 * SLICE_SHARE)).ceil() as i64;
-                    Some(format!("In slices over about {days} days"))
+                    Some(format!("In segments over about {days} days"))
                 }
                 Some(_) if !fits => Some(
-                    "Takes longer than its hours, and the disk can't test in slices: it runs past them".to_owned(),
+                    "Takes longer than its hours, and the disk can't test in segments: it runs past them".to_owned(),
                 ),
                 _ => None,
             };
@@ -852,7 +852,7 @@ impl App {
             } else if !scrubbing.is_empty() {
                 Some("A scrub runs (one long job at a time)".to_owned())
             } else if !long_running.is_empty() {
-                Some("Another disk runs its long self-test (one long job at a time)".to_owned())
+                Some("Another disk runs its extended self-test (one long job at a time)".to_owned())
             } else if self.recently_failed("long", id, ts) {
                 Some("It failed to start: retrying later".to_owned())
             } else if left > 0 && slices && left < MIN_SLICE {
@@ -960,7 +960,7 @@ impl App {
             } else if !scrubbing.is_empty() {
                 Some("Another filesystem is being scrubbed (one long job at a time)".to_owned())
             } else if !long_running.is_empty() {
-                Some("A disk runs its long self-test (one long job at a time)".to_owned())
+                Some("A disk runs its extended self-test (one long job at a time)".to_owned())
             } else if self.recently_failed("scrub", *id, ts) {
                 Some("It failed to start: retrying later".to_owned())
             } else {
