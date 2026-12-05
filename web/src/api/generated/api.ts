@@ -323,6 +323,12 @@ acknowledgeable: boolean, };
  */
 export type Display = "raw" | "normalized";
 
+/**
+ * A self-test's progress between the disk's steps of ten: `percent` is the time since it started over `seconds`,
+ * kept within `bottom..=top`.
+ */
+export type Estimate = { bottom: number, top: number, seconds: number, };
+
 export type Event = { id: number, ts: number, deviceId: number | null, filesystemId: number | null, 
 /**
  * `rise`, `threshold`, `status`, `test`, `scrub`, `acknowledge`, `device`.
@@ -403,6 +409,11 @@ percent: number | null,
  * `percent` is an estimate (see there).
  */
 estimated: boolean, 
+/**
+ * What the estimate is made of, for the UI to move it on between updates: the step the disk reports and how
+ * long it says the test takes.
+ */
+estimate: Estimate | null, 
 /**
  * A scrub's bytes read and to read.
  */

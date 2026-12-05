@@ -15,18 +15,18 @@ import { PlannedRow } from './Schedule'
 import { cx } from '../lib/cx'
 import classes from './screens.module.css'
 
-function testLine(d: DeviceSummary, job: Job | undefined): string | null {
+function testLine(d: DeviceSummary, job: Job | undefined, now: number): string | null {
   const t = d.test
   if (t === null) return null
   // Asleep, the disk isn't read: what it said last isn't how far the test is.
   if (d.state === 'standby') return `${taskLabel(t.kind)} running; result when the disk wakes`
   // As Running now says it: exact for a slice, an estimate within the disk's steps otherwise.
-  const done = job?.percent == null ? '' : `, ${jobProgress(job)} done`
+  const done = job?.percent == null ? '' : `, ${jobProgress(job, now)} done`
   return `${taskLabel(t.kind)} running${done}`
 }
 
-function DiskCard({ disk, job }: { disk: DeviceSummary; job: Job | undefined }) {
-  const test = testLine(disk, job)
+function DiskCard({ disk, job, now }: { disk: DeviceSummary; job: Job | undefined; now: number }) {
+  const test = testLine(disk, job, now)
   const facts = [
     disk.capacity > 0 ? bytes(disk.capacity) : null,
     disk.rotation === 0 ? 'SSD' : disk.rotation === null ? null : `${String(disk.rotation)} rpm`,
@@ -164,6 +164,7 @@ export function Overview() {
                 key={d.id}
                 disk={d}
                 job={jobs.find((j) => j.deviceId === d.id && j.kind !== 'pass')}
+                now={now}
               />
             ))}
           </div>

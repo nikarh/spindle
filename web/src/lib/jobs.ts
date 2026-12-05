@@ -11,9 +11,18 @@ function names(disks: JobDisk[]): string {
 }
 
 /** How far a job is: exact, or an estimate (a test the disk reports in steps of ten), which says so. */
-export function jobProgress(job: Job): string {
-  if (job.percent === null) return ''
-  return job.estimated ? `≈${progress(Math.floor(job.percent))} (est.)` : progress(job.percent)
+/** Percent done at `now` (ms): an estimated one moves on with the time, within the step the disk last reported. */
+export function percentOf(job: Job, now: number = Date.now()): number | null {
+  const e = job.estimate
+  if (e === null) return job.percent
+  const share = ((now / 1000 - job.startedAt) * 100) / e.seconds
+  return Math.min(e.top, Math.max(e.bottom, share))
+}
+
+export function jobProgress(job: Job, now: number = Date.now()): string {
+  const percent = percentOf(job, now)
+  if (percent === null) return ''
+  return job.estimated ? `≈${progress(Math.floor(percent))} (est.)` : progress(percent)
 }
 
 /** A running job in words: "sda runs a long self-test, 42% done". */
