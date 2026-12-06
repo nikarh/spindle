@@ -5,12 +5,14 @@
 # 2.28 or later (RHEL/Alma/Rocky 8, Debian 10, Ubuntu 18.10 and newer). The server is built twice, and both are
 # release files: linked against glibc (the same floor) for the default image, which carries glibc's loader and
 # libraries, and static (musl) for the -musl image. The musl build has mimalloc in place of musl's allocator, which
-# is slow and keeps the memory the server frees.
+# is slow and keeps the memory the server frees. Each binary carries the list of crates it was built from
+# (cargo-auditable's .dep-v0 section), which `cargo audit bin`, Syft, Trivy and Grype read. Each archive has an SBOM
+# next to it, <archive>.spdx.json: Syft's reading of that list.
 #
 #   scripts/package.sh [x86_64|aarch64]
 #
-# Needs zig, cargo-zigbuild and nfpm (mise run package installs them), a built frontend (web/dist) and the drive
-# statistics (mise run drive-stats).
+# Needs zig, cargo-zigbuild, cargo-auditable, nfpm and syft (mise run package installs them), jq, a built frontend
+# (web/dist) and the drive statistics (mise run drive-stats).
 set -euo pipefail
 arch=${1:-x86_64}
 case "${arch}" in
@@ -24,12 +26,18 @@ glibc=2.28
 musl=${arch}-unknown-linux-musl
 gnu=${arch}-unknown-linux-gnu
 rustup target add "${musl}" "${gnu}" >/dev/null
-cargo zigbuild --locked --release --target "${musl}" -p spindle
+# cargo auditable runs `cargo zigbuild` with itself as rustc's wrapper for this workspace's crates, which embeds the
+# dependency list in each binary.
+cargo auditable zigbuild --locked --release --target "${musl}" -p spindle
 # The suffix sets the oldest glibc the binary runs with.
-cargo zigbuild --locked --release --target "${gnu}.${glibc}" -p spindle-agent -p spindle
+cargo auditable zigbuild --locked --release --target "${gnu}.${glibc}" -p spindle-agent -p spindle
 agent=target/${gnu}/release/spindle-agent
 server=target/${musl}/release/spindle
 server_gnu=target/${gnu}/release/spindle
+# Each carries its dependency list (stripping keeps the section).
+for binary in "${agent}" "${server}" "${server_gnu}"; do
+  readelf -S -W "${binary}" | grep -q ' \.dep-v0 ' || { echo "${binary} has no dependency list" >&2; exit 1; }
+done
 
 stage=target/package
 rm -rf "${stage}"
@@ -78,9 +86,9 @@ mkdir -p target/bin
 # git-cliff's changelog, from the first release PR on.
 changelog=()
 [[ ! -f CHANGELOG.md ]] || changelog=(CHANGELOG.md)
-archive() { # <release name> <binary> <name in the archive> [more files]
-  local name=$1 binary=$2 exe=$3 dir=target/archive/$1
-  shift 3
+archive() { # <release name> <binary> <name in the archive> <crate> [more files]
+  local name=$1 binary=$2 exe=$3 crate=$4 dir=target/archive/$1 sbom=out/$1.tar.gz.spdx.json
+  shift 4
   rm -rf "${dir}"
   mkdir -p "${dir}"
   install -m 0755 "${binary}" "target/bin/${name}"
@@ -90,14 +98,17 @@ archive() { # <release name> <binary> <name in the archive> [more files]
   mapfile -t files < <(cd "${dir}" && ls)
   tar --owner=0 --group=0 --numeric-owner --sort=name --mtime="@${mtime}" -C "${dir}" -cf - "${files[@]}" \
     | gzip -9n > "out/${name}.tar.gz"
+  SYFT_CHECK_FOR_APP_UPDATE=false syft scan -q "out/${name}.tar.gz" -o "spdx-json=${sbom}"
+  jq -e --arg crate "${crate}" '[.packages[] | select(.name == $crate)] | length == 1' "${sbom}" > /dev/null \
+    || { echo "${sbom} doesn't list the ${crate} crate" >&2; exit 1; }
 }
-archive "spindle-agent-${arch}-linux-gnu" "${agent}" spindle-agent
+archive "spindle-agent-${arch}-linux-gnu" "${agent}" spindle-agent spindle-agent
 # Where the server's compiled-in Backblaze data comes from, and Backblaze's conditions: in the server's archives (not
 # in the images).
 notice=crates/spindle-drive-stats/data/NOTICE.md
-archive "spindle-${arch}-linux-gnu" "${server_gnu}" spindle "${notice}"
-archive "spindle-${arch}-linux-musl" "${server}" spindle "${notice}"
+archive "spindle-${arch}-linux-gnu" "${server_gnu}" spindle spindle "${notice}"
+archive "spindle-${arch}-linux-musl" "${server}" spindle spindle "${notice}"
 echo "out/spindle-agent-${arch}.pkg.tar.zst (${arch_version}), out/spindle-agent_${goarch}.deb (${deb_version}),"
 echo "out/spindle-agent-${arch}-linux-gnu.tar.gz, out/spindle-${arch}-linux-gnu.tar.gz,"
-echo "out/spindle-${arch}-linux-musl.tar.gz"
+echo "out/spindle-${arch}-linux-musl.tar.gz, and an SBOM of each archive (.spdx.json)"
 echo "(the binaries alone: target/bin/)"

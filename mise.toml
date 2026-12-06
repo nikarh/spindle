@@ -3,6 +3,8 @@
 node = "26.14.0"
 git-cliff = "2.14.2"
 cargo-deny = "0.22.2"
+# The SBOMs (SPDX) of the release archives and the images.
+syft = "1.57.2"
 
 [env]
 SPINDLE_DEV_DIR = "{{config_root}}/dev"
@@ -84,7 +86,8 @@ run = "docker build -t spindle:dev ."
 [tasks.package]
 description = "Release builds of the agent and the server, and the agent's Arch Linux and Debian packages, in out/"
 depends = ["web:build", "drive-stats"]
-tools = { zig = "0.17.1", nfpm = "2.49.0", "github:rust-cross/cargo-zigbuild" = "0.24.1" }
+# cargo-auditable embeds the list of crates in the binaries, for `cargo audit bin` and SBOM scanners.
+tools = { zig = "0.17.1", nfpm = "2.49.0", "github:rust-cross/cargo-zigbuild" = "0.24.1", "github:rust-secure-code/cargo-auditable" = "0.7.8" }
 run = "scripts/package.sh"
 
 [tasks.metadata]

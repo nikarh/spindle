@@ -7,16 +7,18 @@
    opens a pull request titled `Release vX.Y.Z` with the release notes as its body.
 2. Review and merge it. The **Release** workflow tags the merge commit and creates the GitHub release with the notes.
 3. The **Publish** workflow builds the binaries for x86_64 and aarch64 (cross-compiled; the server with the frontend
-   embedded twice, against glibc 2.28 or later and static with musl, and the agent against glibc 2.28 or later) and
-   the agent's Arch Linux and Debian packages, checks each binary's architecture, loader and libraries
-   (`scripts/check-binaries.sh`), installs the amd64 `.deb` on the runner and checks the agent runs, wraps each server
-   in a `FROM scratch` image (the glibc one with glibc's loader and libraries from Debian), checks both amd64 images
-   run read-only without capabilities as an arbitrary user and serve the UI to a trusted proxy only
+   embedded twice, against glibc 2.28 or later and static with musl, and the agent against glibc 2.28 or later; with
+   cargo-auditable, which embeds the list of crates in each binary) and the agent's Arch Linux and Debian packages,
+   checks each binary's architecture, loader and libraries (`scripts/check-binaries.sh`), installs the amd64 `.deb` on
+   the runner and checks the agent runs, wraps each server in a `FROM scratch` image (the glibc one with glibc's loader
+   and libraries from Debian, and the `libc6` package's dpkg record for scanners), checks both amd64 images run
+   read-only without capabilities as an arbitrary user and serve the UI to a trusted proxy only
    (`scripts/image-check.sh`) and runs the arm64 ones if the runner emulates arm64, pushes them to
-   `ghcr.io/nikarh/spindle` for `linux/amd64` and `linux/arm64` as `X.Y.Z`, `X.Y` and `latest` (glibc) and the same
-   with `-musl`, writes `SHA256SUMS` and its GPG signature, and uploads everything to the release. Then it adds each
-   Arch package to the pacman repository of its architecture and installs the x86_64 one from there, as a user
-   would.
+   `ghcr.io/nikarh/spindle` for `linux/amd64` and `linux/arm64` as `X.Y.Z`, `X.Y` and `latest` (glibc) and the same with
+   `-musl`, with BuildKit's SBOM and provenance attestations, signs GitHub attestations of the provenance of each image
+   (pushed to the registry too), archive and package and of the SBOM of each image platform and archive, writes
+   `SHA256SUMS` and its GPG signature, and uploads everything to the release. Then it adds each Arch package to the
+   pacman repository of its architecture and installs the x86_64 one from there, as a user would.
 
 Every push to `main` also updates the `latest` pre-release (the **Latest** workflow): the tag moves to the new
 commit, the notes list the unreleased changes, and Publish uploads the same files, signed the same way, with the
@@ -35,6 +37,7 @@ newest file. `<arch>` is `x86_64` or `aarch64`, `<debarch>` `amd64` or `arm64`:
 | `spindle-agent_<debarch>.deb` | The agent's Debian package (the same files; it enables and starts the agent) |
 | `spindle-<arch>-linux-gnu.tar.gz` | The server with the UI embedded, linked against glibc 2.28 or later (the plain images hold the same binary), with the license files, the README, `CHANGELOG.md` and `NOTICE.md` (where the compiled-in Backblaze drive statistics come from, and Backblaze's conditions) |
 | `spindle-<arch>-linux-musl.tar.gz` | The server, a static musl binary with mimalloc as its allocator (the `-musl` images hold the same binary), with the same files |
+| `<archive>.spdx.json` | The SBOM of each archive above (SPDX 2.3 JSON, by Syft; `spindle-x86_64-linux-gnu.tar.gz.spdx.json` and so on): the crates its executable is built from |
 | `SHA256SUMS`, `SHA256SUMS.asc` | Checksums of all of the above and their detached GPG signature |
 
 Builds of `main` are packaged with the number of commits up to them, so each is newer than the one before:

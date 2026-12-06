@@ -169,8 +169,9 @@ sudo apt install ./spindle-agent_amd64.deb
 Every [release](https://github.com/nikarh/spindle/releases) has, for `x86_64` and `aarch64` (`<arch>` below), the
 packages, the agent's binary (`spindle-agent-<arch>-linux-gnu.tar.gz`) and the server's two
 (`spindle-<arch>-linux-gnu.tar.gz`, `spindle-<arch>-linux-musl.tar.gz`), and the `latest` pre-release has the newest
-build of `main`. Each archive holds the executable, the license files, the README and `CHANGELOG.md` (the server's
-also `NOTICE.md`), with no directory around them. `SHA256SUMS.asc` signs the checksums of the files:
+build of `main`. Each archive holds the executable, the license files, the README and `CHANGELOG.md` (the server's also
+`NOTICE.md`), with no directory around them, and has an SBOM next to it (`<archive>.spdx.json`, SPDX 2.3: the crates its
+executable is built from). `SHA256SUMS.asc` signs the checksums of the files:
 
 ```sh
 base=https://github.com/nikarh/spindle/releases/latest/download
@@ -180,8 +181,8 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-See [docs/releasing.md](docs/releasing.md) for every file a release has. `mise run package` builds the packages from
-source in `out/`.
+See [docs/releasing.md](docs/releasing.md) for every file a release has, and [Verifying](#verifying) for the signed
+attestations of where each was built. `mise run package` builds the packages from source in `out/`.
 
 #### Elsewhere
 
@@ -211,11 +212,11 @@ The unit sets up the agent's user and sandbox as [The agent's privileges](#the-a
 The image is `ghcr.io/nikarh/spindle`: `X.Y.Z`, `X.Y` and `latest` for releases, `main` for the newest build of
 `main`. Each build of `main` is also tagged with its version, such as `0.1.0-dev.205-abc1234` (205 commits, then the
 commit; `spindle --version` says `0.1.0-dev.205+abc1234`). Every tag is for `linux/amd64` and `linux/arm64`. It comes
-in two variants, neither with a shell or anything else of a distribution:
+in two variants, neither with a shell or any other program of a distribution:
 
 | Tags | |
 | --- | --- |
-| `latest`, `X.Y.Z`, `X.Y`, `main` | The server linked against glibc, with glibc's loader and the libraries it needs (from Debian). The one to use: it holds about 8 MB |
+| `latest`, `X.Y.Z`, `X.Y`, `main` | The server linked against glibc, with glibc's loader and the libraries it needs (from Debian), and Debian's record of the `libc6` package they come from, for scanners. The one to use: it holds about 8 MB |
 | `latest-musl`, `X.Y.Z-musl`, `X.Y-musl`, `main-musl` | The static musl binary alone, with mimalloc for its memory allocator. Smaller, but it holds about 30-40 MB |
 
 The musl build links [mimalloc](https://github.com/microsoft/mimalloc) in place of musl's allocator, which is slow
@@ -268,6 +269,41 @@ volumes:
 
 The image's healthcheck is `spindle healthcheck`. When the server can't reach the agent, the UI says why (no
 socket, permission denied, agent not answering) and what to check.
+
+### Verifying
+
+Every release file and image is built by the Publish workflow, which signs a
+[provenance attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations) of it (which
+workflow built it, from which commit) and, for the archives and the images, one of its SBOM. The GitHub CLI checks
+them:
+
+```sh
+# Built from this repository by its workflow:
+gh attestation verify spindle-agent_amd64.deb --repo nikarh/spindle
+gh attestation verify spindle-x86_64-linux-gnu.tar.gz --repo nikarh/spindle
+gh attestation verify oci://ghcr.io/nikarh/spindle:main --repo nikarh/spindle
+# The signed SBOM (an image has one for each platform):
+gh attestation verify spindle-x86_64-linux-gnu.tar.gz --repo nikarh/spindle \
+  --predicate-type https://spdx.dev/Document/v2.3 --format json --jq '.[].verificationResult.statement.predicate'
+```
+
+The binaries themselves list the crates they are built from
+([cargo-auditable](https://github.com/rust-secure-code/cargo-auditable)), so scanners read them from the executable
+or the image without the SBOM: `cargo audit bin spindle-agent`, `syft spindle`, `trivy rootfs .`,
+`grype ghcr.io/nikarh/spindle:main`. The glibc image also carries Debian's record of the `libc6` package its
+libraries come from, so scanners match glibc against Debian's advisories; the `-musl` image has nothing but the binary.
+The images carry BuildKit's SBOM and provenance attestations too:
+
+```sh
+docker buildx imagetools inspect ghcr.io/nikarh/spindle:main --format '{{json .SBOM}}'
+docker buildx imagetools inspect ghcr.io/nikarh/spindle:main --format '{{json .Provenance}}'
+```
+
+To list what a release archive's SBOM holds:
+
+```sh
+jq -r '.packages[] | "\(.name) \(.versionInfo)"' spindle-x86_64-linux-gnu.tar.gz.spdx.json
+```
 
 ## Configuration
 
