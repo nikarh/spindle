@@ -3,6 +3,8 @@
 node = "26.14.0"
 git-cliff = "2.14.2"
 cargo-deny = "0.22.2"
+# The SBOMs (SPDX) of the release archives and the images.
+syft = "1.57.2"
 
 [env]
 SPINDLE_DEV_DIR = "{{config_root}}/dev"

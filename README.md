@@ -211,11 +211,11 @@ The unit sets up the agent's user and sandbox as [The agent's privileges](#the-a
 The image is `ghcr.io/nikarh/spindle`: `X.Y.Z`, `X.Y` and `latest` for releases, `main` for the newest build of
 `main`. Each build of `main` is also tagged with its version, such as `0.1.0-dev.205-abc1234` (205 commits, then the
 commit; `spindle --version` says `0.1.0-dev.205+abc1234`). Every tag is for `linux/amd64` and `linux/arm64`. It comes
-in two variants, neither with a shell or anything else of a distribution:
+in two variants, neither with a shell or any other program of a distribution:
 
 | Tags | |
 | --- | --- |
-| `latest`, `X.Y.Z`, `X.Y`, `main` | The server linked against glibc, with glibc's loader and the libraries it needs (from Debian). The one to use: it holds about 8 MB |
+| `latest`, `X.Y.Z`, `X.Y`, `main` | The server linked against glibc, with glibc's loader and the libraries it needs (from Debian), and Debian's record of the `libc6` package they come from, for scanners. The one to use: it holds about 8 MB |
 | `latest-musl`, `X.Y.Z-musl`, `X.Y-musl`, `main-musl` | The static musl binary alone, with mimalloc for its memory allocator. Smaller, but it holds about 30-40 MB |
 
 The musl build links [mimalloc](https://github.com/microsoft/mimalloc) in place of musl's allocator, which is slow

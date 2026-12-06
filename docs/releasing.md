@@ -11,12 +11,12 @@
    cargo-auditable, which embeds the list of crates in each binary) and the agent's Arch Linux and Debian packages,
    checks each binary's architecture, loader and libraries (`scripts/check-binaries.sh`), installs the amd64 `.deb` on
    the runner and checks the agent runs, wraps each server in a `FROM scratch` image (the glibc one with glibc's loader
-   and libraries from Debian), checks both amd64 images run read-only without capabilities as an arbitrary user and
-   serve the UI to a trusted proxy only (`scripts/image-check.sh`) and runs the arm64 ones if the runner emulates arm64,
-   pushes them to `ghcr.io/nikarh/spindle` for `linux/amd64` and `linux/arm64` as `X.Y.Z`, `X.Y` and `latest` (glibc)
-   and the same with `-musl`, writes `SHA256SUMS` and its GPG signature, and uploads everything to the release. Then it
-   adds each Arch package to the pacman repository of its architecture and installs the x86_64 one from there, as a user
-   would.
+   and libraries from Debian, and the `libc6` package's dpkg record for scanners), checks both amd64 images run
+   read-only without capabilities as an arbitrary user and serve the UI to a trusted proxy only
+   (`scripts/image-check.sh`) and runs the arm64 ones if the runner emulates arm64, pushes them to
+   `ghcr.io/nikarh/spindle` for `linux/amd64` and `linux/arm64` as `X.Y.Z`, `X.Y` and `latest` (glibc) and the same with
+   `-musl`, writes `SHA256SUMS` and its GPG signature, and uploads everything to the release. Then it adds each Arch
+   package to the pacman repository of its architecture and installs the x86_64 one from there, as a user would.
 
 Every push to `main` also updates the `latest` pre-release (the **Latest** workflow): the tag moves to the new
 commit, the notes list the unreleased changes, and Publish uploads the same files, signed the same way, with the
