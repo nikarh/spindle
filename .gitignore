@@ -1,5 +1,6 @@
 /target
 /dev
 /out
+/image/
 /ci-rootfs/
 /crates/spindle-drive-stats/data/

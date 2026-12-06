@@ -1,9 +1,26 @@
-# The image CI publishes, from the binaries CI has built already (see .github/workflows/ci.yml): rebuilding
+# The images CI publishes, from the binaries CI has built already (see .github/workflows/publish.yml): rebuilding
 # inside Docker would compile everything from scratch on every run. The Dockerfile next to this one builds the same
-# image from source. ci-rootfs/<amd64|arm64>/ holds each platform's files: the binary and /data (mode 1777).
-FROM scratch
+# images from source. ci-rootfs/<amd64>-<gnu|musl>/ holds each platform's files: the binary and /data (mode 1777).
+#
+# VARIANT=gnu (the default): the server linked against glibc, with glibc's loader and the two libraries it needs from
+# Debian, and nothing else. VARIANT=musl: the static musl binary alone, with mimalloc in place of musl's allocator
+# (which keeps the memory the server frees).
+ARG VARIANT=gnu
+
+# Only files are taken from it, at the paths Debian's loader looks in; nothing of it runs.
+FROM debian:13.8-slim AS debian
+
+FROM scratch AS gnu-amd64
+COPY --from=debian /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2
+COPY --from=debian /usr/lib/x86_64-linux-gnu/libc.so.6 /usr/lib/x86_64-linux-gnu/libm.so.6 /usr/lib/x86_64-linux-gnu/
+
+FROM gnu-${TARGETARCH} AS gnu
+FROM scratch AS musl
+
+FROM ${VARIANT}
 ARG TARGETARCH
-COPY ci-rootfs/${TARGETARCH}/ /
+ARG VARIANT
+COPY ci-rootfs/${TARGETARCH}-${VARIANT}/ /
 LABEL org.opencontainers.image.source="https://github.com/nikarh/spindle" \
       org.opencontainers.image.description="Disk health: SMART history, self-tests and btrfs scrubs on a schedule, with a web UI" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0"

@@ -6,17 +6,19 @@
    workspace version in `Cargo.toml`, regenerates `CHANGELOG.md` with git-cliff from the conventional commits, and
    opens a pull request titled `Release vX.Y.Z` with the release notes as its body.
 2. Review and merge it. The **Release** workflow tags the merge commit and creates the GitHub release with the notes.
-3. The **Publish** workflow builds the x86_64 binaries (the server static with musl and the
-   frontend embedded, the agent against glibc 2.35 or later) and the agent's Arch Linux and Debian packages, installs
-   the `.deb` on the runner and checks the agent runs, wraps the server in the `FROM scratch` image, checks the image runs read-only without
-   capabilities as an arbitrary user, pushes it to `ghcr.io/nikarh/spindle` as `X.Y.Z`, `X.Y` and `latest`, writes
+3. The **Publish** workflow builds the x86_64 binaries (the server with the frontend embedded twice, against glibc
+   2.35 or later and static with musl, and the agent against glibc 2.35 or later) and the agent's Arch Linux and
+   Debian packages, installs the `.deb` on the runner and checks the agent runs, wraps each server in a `FROM scratch`
+   image (the glibc one with glibc's loader and libraries from Debian), checks both run read-only without capabilities
+   as an arbitrary user and serve the UI to a trusted proxy only (`scripts/image-check.sh`), pushes them to
+   `ghcr.io/nikarh/spindle` as `X.Y.Z`, `X.Y` and `latest` (glibc) and the same with `-musl`, writes
    `SHA256SUMS` and its GPG signature, and uploads everything to the release. Then it adds the Arch package to the
    pacman repository and installs it from there, as a user would.
 
 Every push to `main` also updates the `latest` pre-release (the **Latest** workflow): the tag moves to the new
 commit, the notes list the unreleased changes, and Publish uploads the same files, signed the same way, with the
-version marked as a build of main (`0.1.1-dev.205+abc1234`: the commits up to it and the commit, from `SPINDLE_VERSION_SUFFIX`), and pushes the image as `main`
-and `sha-<commit>`. The pre-release is never marked as GitHub's latest release, so `releases/latest` keeps pointing at
+version marked as a build of main (`0.1.1-dev.205+abc1234`: the commits up to it and the commit, from `SPINDLE_VERSION_SUFFIX`), and pushes the images as `main`
+and `sha-<commit>` (and `-musl`). The pre-release is never marked as GitHub's latest release, so `releases/latest` keeps pointing at
 the newest `vX.Y.Z`.
 
 Asset names never change, so `https://github.com/nikarh/spindle/releases/latest/download/<name>` always points at the
@@ -27,7 +29,7 @@ newest file:
 | `spindle-agent-x86_64` | The agent (glibc 2.35 or later: Debian 12, Ubuntu 22.04 and newer) |
 | `spindle-agent-x86_64.pkg.tar.zst` | The agent's Arch Linux package (binary, systemd unit, sysusers and tmpfiles entries) |
 | `spindle-agent_amd64.deb` | The agent's Debian package (the same files; it enables and starts the agent) |
-| `spindle-x86_64` | The server, a static binary with the UI embedded (the image holds the same binary) |
+| `spindle-x86_64` | The server, a static musl binary with the UI embedded (the `-musl` images hold the same binary) |
 | `NOTICE.md` | Where the server's compiled-in Backblaze drive statistics come from, and Backblaze's conditions |
 | `SHA256SUMS`, `SHA256SUMS.asc` | Checksums of all of the above and their detached GPG signature |
 

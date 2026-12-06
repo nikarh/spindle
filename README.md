@@ -195,7 +195,14 @@ The unit sets up the agent's user and sandbox as [The agent's privileges](#the-a
 ### The server
 
 The image is `ghcr.io/nikarh/spindle`: `X.Y.Z`, `X.Y` and `latest` for releases, `main` for the newest build of
-`main`. The same server is a static binary on every release (`spindle-x86_64`).
+`main`. It comes in two variants, neither with a shell or anything else of a distribution:
+
+| Tags | |
+| --- | --- |
+| `latest`, `X.Y.Z`, `X.Y`, `main` | The server linked against glibc, with glibc's loader and the two libraries it needs (from Debian). The one to use: it holds about 8 MB |
+| `latest-musl`, `X.Y.Z-musl`, `X.Y-musl`, `main-musl` | The static musl binary alone, with mimalloc for its memory allocator (musl's own keeps what the server frees). Smaller, but it holds about 15-20 MB |
+
+The static musl server is also a file of every release (`spindle-x86_64`).
 
 ```yaml
 services:
