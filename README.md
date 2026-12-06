@@ -196,7 +196,9 @@ The unit sets up the agent's user and sandbox as [The agent's privileges](#the-a
 ### The server
 
 The image is `ghcr.io/nikarh/spindle`: `X.Y.Z`, `X.Y` and `latest` for releases, `main` for the newest build of
-`main`. It comes in two variants, neither with a shell or anything else of a distribution:
+`main`. Each build of `main` is also tagged with its version, such as `0.1.0-dev.205-abc1234` (205 commits, then the
+commit; `spindle --version` says `0.1.0-dev.205+abc1234`). It comes in two variants, neither with a shell or anything
+else of a distribution:
 
 | Tags | |
 | --- | --- |

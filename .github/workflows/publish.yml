@@ -2,10 +2,10 @@ name: Publish
 
 # Builds the binaries and the agent's Arch and Debian packages once, then: pushes the server's container images to
 # ghcr.io, signs and uploads the release files, and adds the Arch package to the pacman repository (pacman-x86_64 for
-# releases, pacman-latest-x86_64 for builds of main). Runs when a release is published (images `X.Y.Z`, `X.Y` and `latest`), and
-# for the `latest` pre-release when the Latest workflow calls it (images `main` and `sha-<commit>`). The plain tags are
-# the server linked against glibc; the same tags with `-musl` the static musl binary alone. Run by hand, it publishes
-# a release's tag again.
+# releases, pacman-latest-x86_64 for builds of main). Runs when a release is published (images `X.Y.Z`, `X.Y` and
+# `latest`), and for the `latest` pre-release when the Latest workflow calls it (images `main`, `sha-<commit>` and the
+# build's version, e.g. `0.1.0-dev.205-abc1234`). The plain tags are the server linked against glibc; the same tags
+# with `-musl` the static musl binary alone. Run by hand, it publishes a release's tag again.
 on:
   release:
     types: [published]
@@ -117,6 +117,10 @@ jobs:
           set -euo pipefail
           if [[ $TAG == latest ]]; then
             tags=(main "sha-$(git rev-parse HEAD)")
+            # The build's version too, with - for + (which tags can't have): 0.1.0-dev.205-abc1234. Not when run by
+            # hand without a suffix, which would be a release's version.
+            version=$(out/spindle-x86_64-linux-gnu --version | cut -d' ' -f2)
+            [[ $version != *-dev.* ]] || tags+=("${version//+/-}")
           else
             version=${TAG#v}
             tags=("$version" "${version%.*}" latest)
