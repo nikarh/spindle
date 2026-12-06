@@ -135,7 +135,7 @@ varlinkctl call /run/spindle/agent.sock io.spindle.Agent.Inventory '{}'
 
 The agent needs `smartctl` (smartmontools 7.0 or later) and, for scrubs, `btrfs` (btrfs-progs).
 
-The agent is for x86_64 Linux with glibc 2.35 or later (Debian 12, Ubuntu 22.04 and newer, Arch).
+The agent is for x86_64 Linux with glibc 2.31 or later (Debian 11, Ubuntu 20.04 and newer, Arch).
 
 #### Arch Linux
 
@@ -164,8 +164,9 @@ sudo apt install ./spindle-agent_amd64.deb
 
 #### The files of a release
 
-Every [release](https://github.com/nikarh/spindle/releases) has the packages and the agent's binary, and the
-`latest` pre-release has the newest build of `main`. `SHA256SUMS.asc` signs the checksums of the files:
+Every [release](https://github.com/nikarh/spindle/releases) has the packages, the agent's binary
+(`spindle-agent-x86_64-linux-gnu`) and the server's two (`spindle-x86_64-linux-gnu`, `spindle-x86_64-linux-musl`),
+and the `latest` pre-release has the newest build of `main`. `SHA256SUMS.asc` signs the checksums of the files:
 
 ```sh
 base=https://github.com/nikarh/spindle/releases/latest/download
@@ -180,7 +181,7 @@ source in `out/`.
 
 #### Elsewhere
 
-Install the binary (`spindle-agent-x86_64`) as `/usr/bin/spindle-agent`, then install the files from `dist/`:
+Install the binary (`spindle-agent-x86_64-linux-gnu`) as `/usr/bin/spindle-agent`, then install the files from `dist/`:
 
 | From | To |
 |---|---|
@@ -195,14 +196,22 @@ The unit sets up the agent's user and sandbox as [The agent's privileges](#the-a
 ### The server
 
 The image is `ghcr.io/nikarh/spindle`: `X.Y.Z`, `X.Y` and `latest` for releases, `main` for the newest build of
-`main`. It comes in two variants, neither with a shell or anything else of a distribution:
+`main`. Each build of `main` is also tagged with its version, such as `0.1.0-dev.205-abc1234` (205 commits, then the
+commit; `spindle --version` says `0.1.0-dev.205+abc1234`). It comes in two variants, neither with a shell or anything
+else of a distribution:
 
 | Tags | |
 | --- | --- |
-| `latest`, `X.Y.Z`, `X.Y`, `main` | The server linked against glibc, with glibc's loader and the two libraries it needs (from Debian). The one to use: it holds about 8 MB |
-| `latest-musl`, `X.Y.Z-musl`, `X.Y-musl`, `main-musl` | The static musl binary alone, with mimalloc for its memory allocator (musl's own keeps what the server frees). Smaller, but it holds about 15-20 MB |
+| `latest`, `X.Y.Z`, `X.Y`, `main` | The server linked against glibc, with glibc's loader and the libraries it needs (from Debian). The one to use: it holds about 8 MB |
+| `latest-musl`, `X.Y.Z-musl`, `X.Y-musl`, `main-musl` | The static musl binary alone, with mimalloc for its memory allocator. Smaller, but it holds about 30-40 MB |
 
-The static musl server is also a file of every release (`spindle-x86_64`).
+The musl build links [mimalloc](https://github.com/microsoft/mimalloc) in place of musl's allocator, which is slow
+and keeps the memory the server frees; the server and SQLite both allocate with it. It runs with mimalloc's defaults,
+which can be changed with its [environment variables](https://microsoft.github.io/mimalloc/environment.html) (for
+example `MIMALLOC_PURGE_DELAY=0` hands freed memory back at once). The glibc build uses glibc's allocator.
+
+Both servers are also files of every release: `spindle-x86_64-linux-gnu` (glibc 2.31 or later) and
+`spindle-x86_64-linux-musl` (static, with mimalloc).
 
 ```yaml
 services:

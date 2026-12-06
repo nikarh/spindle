@@ -2,10 +2,10 @@ name: Publish
 
 # Builds the binaries and the agent's Arch and Debian packages once, then: pushes the server's container images to
 # ghcr.io, signs and uploads the release files, and adds the Arch package to the pacman repository (pacman-x86_64 for
-# releases, pacman-latest-x86_64 for builds of main). Runs when a release is published (images `X.Y.Z`, `X.Y` and `latest`), and
-# for the `latest` pre-release when the Latest workflow calls it (images `main` and `sha-<commit>`). The plain tags are
-# the server linked against glibc; the same tags with `-musl` the static musl binary alone. Run by hand, it publishes
-# a release's tag again.
+# releases, pacman-latest-x86_64 for builds of main). Runs when a release is published (images `X.Y.Z`, `X.Y` and
+# `latest`), and for the `latest` pre-release when the Latest workflow calls it (images `main`, `sha-<commit>` and the
+# build's version, e.g. `0.1.0-dev.205-abc1234`). The plain tags are the server linked against glibc; the same tags
+# with `-musl` the static musl binary alone. Run by hand, it publishes a release's tag again.
 on:
   release:
     types: [published]
@@ -76,13 +76,14 @@ jobs:
           set -euo pipefail
           # The package task installs zig, cargo-zigbuild and nfpm (mise.toml) and builds the frontend first.
           mise run package
-          out/spindle-x86_64 --version
-          out/spindle-agent-x86_64 --version
+          out/spindle-x86_64-linux-gnu --version
+          out/spindle-x86_64-linux-musl --version
+          out/spindle-agent-x86_64-linux-gnu --version
 
           for variant in gnu musl; do
             root=ci-rootfs/amd64-$variant
             mkdir -p "$root"
-            install -m 755 "image/spindle-x86_64-$variant" "$root/spindle"
+            install -m 755 "out/spindle-x86_64-linux-$variant" "$root/spindle"
             # A new named volume copies this mode, so any uid can create the database.
             mkdir -m 1777 "$root/data"
           done
@@ -91,7 +92,7 @@ jobs:
       - name: The agent's unit is valid
         run: |
           sudo cp dist/spindle-agent.service /etc/systemd/system/
-          sudo install -m 0755 out/spindle-agent-x86_64 /usr/bin/spindle-agent
+          sudo install -m 0755 out/spindle-agent-x86_64-linux-gnu /usr/bin/spindle-agent
           systemd-analyze verify /etc/systemd/system/spindle-agent.service
           sudo rm /etc/systemd/system/spindle-agent.service /usr/bin/spindle-agent
       - run: scripts/check-deb.sh out/spindle-agent_amd64.deb
@@ -100,7 +101,7 @@ jobs:
           set -euo pipefail
           for variant in gnu musl; do
             docker build -f Dockerfile.ci --build-arg TARGETARCH=amd64 --build-arg VARIANT=$variant -t spindle:$variant \
-              --label "org.opencontainers.image.version=$(out/spindle-x86_64 --version | cut -d' ' -f2)" \
+              --label "org.opencontainers.image.version=$(out/spindle-x86_64-linux-gnu --version | cut -d' ' -f2)" \
               --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" .
           done
       - name: Check both run read-only, without capabilities, as any user
@@ -116,6 +117,10 @@ jobs:
           set -euo pipefail
           if [[ $TAG == latest ]]; then
             tags=(main "sha-$(git rev-parse HEAD)")
+            # The build's version too, with - for + (which tags can't have): 0.1.0-dev.205-abc1234. Not when run by
+            # hand without a suffix, which would be a release's version.
+            version=$(out/spindle-x86_64-linux-gnu --version | cut -d' ' -f2)
+            [[ $version != *-dev.* ]] || tags+=("${version//+/-}")
           else
             version=${TAG#v}
             tags=("$version" "${version%.*}" latest)

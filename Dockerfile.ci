@@ -2,7 +2,7 @@
 # inside Docker would compile everything from scratch on every run. The Dockerfile next to this one builds the same
 # images from source. ci-rootfs/<amd64>-<gnu|musl>/ holds each platform's files: the binary and /data (mode 1777).
 #
-# VARIANT=gnu (the default): the server linked against glibc, with glibc's loader and the two libraries it needs from
+# VARIANT=gnu (the default): the server linked against glibc, with glibc's loader and the libraries it needs from
 # Debian, and nothing else. VARIANT=musl: the static musl binary alone, with mimalloc in place of musl's allocator
 # (which keeps the memory the server frees).
 ARG VARIANT=gnu
@@ -12,7 +12,9 @@ FROM debian:13.8-slim AS debian
 
 FROM scratch AS gnu-amd64
 COPY --from=debian /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2
-COPY --from=debian /usr/lib/x86_64-linux-gnu/libc.so.6 /usr/lib/x86_64-linux-gnu/libm.so.6 /usr/lib/x86_64-linux-gnu/
+# What ldd lists for a binary linked against glibc 2.31, which still had libpthread and libdl apart from libc.
+COPY --from=debian /usr/lib/x86_64-linux-gnu/libc.so.6 /usr/lib/x86_64-linux-gnu/libm.so.6 \
+    /usr/lib/x86_64-linux-gnu/libpthread.so.0 /usr/lib/x86_64-linux-gnu/libdl.so.2 /usr/lib/x86_64-linux-gnu/
 
 FROM gnu-${TARGETARCH} AS gnu
 FROM scratch AS musl
