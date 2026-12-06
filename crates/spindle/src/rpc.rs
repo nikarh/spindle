@@ -21,6 +21,10 @@ use crate::app::App;
 
 /// Requests in one frame, at most.
 const MAX_BATCH: usize = 200;
+/// Calls of one connection running at once, at most. Past it the next call waits for one to end, and the next frame
+/// isn't read: a client that sends faster than it's answered is slowed down rather than having every answer held in
+/// memory at once.
+const MAX_IN_FLIGHT: usize = 16;
 const PING_INTERVAL: Duration = Duration::from_secs(30);
 /// The overview is pushed at most this often.
 const OVERVIEW_EVERY: Duration = Duration::from_secs(2);
@@ -146,6 +150,9 @@ pub async fn serve(socket: WebSocket, app: Arc<App>) {
             let app = Arc::clone(&app);
             let tx = tx.clone();
             let subscriptions = Arc::clone(&subscriptions);
+            while calls.len() >= MAX_IN_FLIGHT {
+                calls.join_next().await;
+            }
             calls.spawn(async move {
                 let message = match run(&app, &id, call, &tx, &subscriptions).await {
                     // Already answered.
