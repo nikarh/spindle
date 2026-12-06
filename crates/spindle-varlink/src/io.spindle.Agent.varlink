@@ -73,6 +73,11 @@ method ReadSmart(disk: string, wake: ?bool) -> (output: string)
 # few seconds. Its output, as is.
 method ReadProgress(disk: string) -> (output: string)
 
+# Whether each rotational disk spins, asked with ATA CHECK POWER MODE: it doesn't wake a sleeping disk, and the agent
+# answers it with one ioctl per disk (no smartctl). active and idle spin; standby doesn't. Disks it can't tell (not ATA,
+# behind a bridge that doesn't pass the command, an error) are left out. Agents from before it don't have it.
+method PowerStates() -> (disks: [string](active, idle, standby))
+
 # smartctl -t: short, long, conveyance, or a selective test of sectors first..=last. Its output, as is.
 method StartTest(disk: string, kind: (short, long, conveyance, selective), first: ?int, last: ?int) -> (output: string)
 

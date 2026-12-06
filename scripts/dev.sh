@@ -10,7 +10,7 @@ cargo build -p spindle-agent -p spindle
 dev="$root/dev"
 SPINDLE_DEV_DIR="$dev" target/debug/spindle-agent --socket "$dev/agent.sock" \
   --smartctl "$root/scripts/fake/smartctl" --btrfs "$root/scripts/fake/btrfs" \
-  --sysfs "$dev/sysfs" --mountinfo "$dev/mountinfo" --btrfs-status "$dev/btrfs-status" &
+  --sysfs "$dev/sysfs" --mountinfo "$dev/mountinfo" --btrfs-status "$dev/btrfs-status" --dev "$dev/nodes" &
 sleep 0.5
 target/debug/spindle --config dev/config.toml --insecure-no-trusted-proxy &
 npm --prefix web run dev

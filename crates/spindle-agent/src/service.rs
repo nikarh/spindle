@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use spindle_varlink::agent::{
-    self, AgentError, Disk, Empty, Exit, Inventory, Method, Output, ScrubState, Status, TestKind,
+    self, AgentError, Disk, Empty, Exit, Inventory, Method, Output, PowerStates, ScrubState,
+    Status, TestKind,
 };
 use spindle_varlink::wire::{self, Call, Reply};
 
@@ -204,6 +205,9 @@ impl Service {
                     })
                     .map(|output| Output { output }),
             ),
+            Method::PowerStates {} => Reply::ok(PowerStates {
+                disks: self.paths.power_states(),
+            }),
             Method::StartTest {
                 disk,
                 kind,
