@@ -156,6 +156,17 @@ pub struct ScrubLog {
     pub status: Option<i64>,
 }
 
+/// A disk's power state, as ATA CHECK POWER MODE says it: whether it spins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Power {
+    Active,
+    /// Spinning, with parts of it powered down (some idle modes also unload the heads or slow down).
+    Idle,
+    /// Spun down.
+    Standby,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TestKind {
@@ -180,6 +191,8 @@ pub enum Method {
     },
     #[serde(rename = "io.spindle.Agent.ReadProgress")]
     ReadProgress { disk: String },
+    #[serde(rename = "io.spindle.Agent.PowerStates")]
+    PowerStates {},
     #[serde(rename = "io.spindle.Agent.StartTest")]
     StartTest {
         disk: String,
@@ -216,6 +229,7 @@ impl Method {
         "io.spindle.Agent.Inventory",
         "io.spindle.Agent.ReadSmart",
         "io.spindle.Agent.ReadProgress",
+        "io.spindle.Agent.PowerStates",
         "io.spindle.Agent.StartTest",
         "io.spindle.Agent.AbortTest",
         "io.spindle.Agent.StartScrub",
@@ -242,6 +256,12 @@ pub struct Info {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Output {
     pub output: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PowerStates {
+    /// By kernel name; disks whose state the agent can't tell are left out.
+    pub disks: BTreeMap<String, Power>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -406,6 +426,15 @@ impl Client {
         .map(|o| o.output)
     }
 
+    /// Whether each rotational disk spins. `None` from an agent from before the call.
+    pub fn power_states(&self) -> Result<Option<BTreeMap<String, Power>>, Error> {
+        match self.call::<PowerStates>(&Method::PowerStates {}) {
+            Ok(states) => Ok(Some(states.disks)),
+            Err(Error::Remote { error, .. }) if error == wire::METHOD_NOT_FOUND => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     pub fn start_test(
         &self,
         disk: &str,
@@ -501,6 +530,13 @@ mod tests {
         )
         .unwrap();
         assert!(Method::from_call(&call).is_err());
+        let reply = PowerStates {
+            disks: BTreeMap::from([("sda".to_owned(), Power::Standby)]),
+        };
+        assert_eq!(
+            serde_json::to_string(&reply).unwrap(),
+            r#"{"disks":{"sda":"standby"}}"#
+        );
     }
 
     #[test]

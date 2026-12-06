@@ -7,7 +7,7 @@ use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
-use spindle_varlink::agent::{DeviceScrub, Disk, Filesystem, Member, ScrubFile, ScrubLog};
+use spindle_varlink::agent::{DeviceScrub, Disk, Filesystem, Member, Power, ScrubFile, ScrubLog};
 
 /// Where the system's files and programs are, so development can point elsewhere.
 #[derive(Debug, Clone)]
@@ -72,12 +72,8 @@ impl Paths {
     /// Disks the kernel lists, virtual devices left out.
     pub fn disks(&self) -> Vec<Disk> {
         let block = self.sysfs.join("block");
-        let mut disks: Vec<Disk> = std::fs::read_dir(&block)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|name| plain(name) && !VIRTUAL.iter().any(|v| name.starts_with(v)))
+        let mut disks: Vec<Disk> = self
+            .disk_names()
             .map(|name| {
                 let dir = block.join(&name);
                 let logical_block_size =
@@ -107,6 +103,26 @@ impl Paths {
 
     pub fn device(&self, disk: &Disk) -> PathBuf {
         self.dev.join(&disk.name)
+    }
+
+    /// The kernel names of the disks in `/sys/block`, virtual devices left out.
+    fn disk_names(&self) -> impl Iterator<Item = String> {
+        std::fs::read_dir(self.sysfs.join("block"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|name| plain(name) && !VIRTUAL.iter().any(|v| name.starts_with(v)))
+    }
+
+    /// Whether each rotational disk spins, by kernel name; those that can't tell are left out. Asked often, so it
+    /// reads only whether a disk rotates, not the rest of [`Self::disks`].
+    pub fn power_states(&self) -> BTreeMap<String, Power> {
+        let block = self.sysfs.join("block");
+        self.disk_names()
+            .filter(|name| read_int(&block.join(name).join("queue/rotational")) == Some(1))
+            .filter_map(|name| crate::power::power(&self.dev.join(&name)).map(|p| (name, p)))
+            .collect()
     }
 
     /// The fsids of every btrfs filesystem the kernel knows.

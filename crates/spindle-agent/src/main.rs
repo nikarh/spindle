@@ -6,6 +6,7 @@
 mod command;
 mod log;
 mod peer;
+mod power;
 mod service;
 mod system;
 
