@@ -181,8 +181,8 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-See [docs/releasing.md](docs/releasing.md) for every file a release has. `mise run package` builds the packages from
-source in `out/`.
+See [docs/releasing.md](docs/releasing.md) for every file a release has, and [Verifying](#verifying) for the signed
+attestations of where each was built. `mise run package` builds the packages from source in `out/`.
 
 #### Elsewhere
 
@@ -269,6 +269,41 @@ volumes:
 
 The image's healthcheck is `spindle healthcheck`. When the server can't reach the agent, the UI says why (no
 socket, permission denied, agent not answering) and what to check.
+
+### Verifying
+
+Every release file and image is built by the Publish workflow, which signs a
+[provenance attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations) of it (which
+workflow built it, from which commit) and, for the archives and the images, one of its SBOM. The GitHub CLI checks
+them:
+
+```sh
+# Built from this repository by its workflow:
+gh attestation verify spindle-agent_amd64.deb --repo nikarh/spindle
+gh attestation verify spindle-x86_64-linux-gnu.tar.gz --repo nikarh/spindle
+gh attestation verify oci://ghcr.io/nikarh/spindle:main --repo nikarh/spindle
+# The signed SBOM (an image has one for each platform):
+gh attestation verify spindle-x86_64-linux-gnu.tar.gz --repo nikarh/spindle \
+  --predicate-type https://spdx.dev/Document/v2.3 --format json --jq '.[].verificationResult.statement.predicate'
+```
+
+The binaries themselves list the crates they are built from
+([cargo-auditable](https://github.com/rust-secure-code/cargo-auditable)), so scanners read them from the executable
+or the image without the SBOM: `cargo audit bin spindle-agent`, `syft spindle`, `trivy rootfs .`,
+`grype ghcr.io/nikarh/spindle:main`. The glibc image also carries Debian's record of the `libc6` package its
+libraries come from, so scanners match glibc against Debian's advisories; the `-musl` image has nothing but the binary.
+The images carry BuildKit's SBOM and provenance attestations too:
+
+```sh
+docker buildx imagetools inspect ghcr.io/nikarh/spindle:main --format '{{json .SBOM}}'
+docker buildx imagetools inspect ghcr.io/nikarh/spindle:main --format '{{json .Provenance}}'
+```
+
+To list what a release archive's SBOM holds:
+
+```sh
+jq -r '.packages[] | "\(.name) \(.versionInfo)"' spindle-x86_64-linux-gnu.tar.gz.spdx.json
+```
 
 ## Configuration
 
