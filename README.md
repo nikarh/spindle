@@ -200,7 +200,12 @@ The image is `ghcr.io/nikarh/spindle`: `X.Y.Z`, `X.Y` and `latest` for releases,
 | Tags | |
 | --- | --- |
 | `latest`, `X.Y.Z`, `X.Y`, `main` | The server linked against glibc, with glibc's loader and the two libraries it needs (from Debian). The one to use: it holds about 8 MB |
-| `latest-musl`, `X.Y.Z-musl`, `X.Y-musl`, `main-musl` | The static musl binary alone, with mimalloc for its memory allocator (musl's own keeps what the server frees). Smaller, but it holds about 15-20 MB |
+| `latest-musl`, `X.Y.Z-musl`, `X.Y-musl`, `main-musl` | The static musl binary alone, with mimalloc for its memory allocator. Smaller, but it holds about 30-40 MB |
+
+The musl build links [mimalloc](https://github.com/microsoft/mimalloc) in place of musl's allocator, which is slow
+and keeps the memory the server frees; the server and SQLite both allocate with it. It runs with mimalloc's defaults,
+which can be changed with its [environment variables](https://microsoft.github.io/mimalloc/environment.html) (for
+example `MIMALLOC_PURGE_DELAY=0` hands freed memory back at once). The glibc build uses glibc's allocator.
 
 The static musl server is also a file of every release (`spindle-x86_64`).
 
