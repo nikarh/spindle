@@ -26,10 +26,11 @@ newest file:
 
 | Asset | Contents |
 | --- | --- |
-| `spindle-agent-x86_64` | The agent (glibc 2.31 or later: Debian 11, Ubuntu 20.04 and newer) |
+| `spindle-agent-x86_64-linux-gnu` | The agent (glibc 2.31 or later: Debian 11, Ubuntu 20.04 and newer) |
 | `spindle-agent-x86_64.pkg.tar.zst` | The agent's Arch Linux package (binary, systemd unit, sysusers and tmpfiles entries) |
 | `spindle-agent_amd64.deb` | The agent's Debian package (the same files; it enables and starts the agent) |
-| `spindle-x86_64` | The server, a static musl binary with the UI embedded (the `-musl` images hold the same binary) |
+| `spindle-x86_64-linux-gnu` | The server with the UI embedded, linked against glibc 2.31 or later (the plain images hold the same binary) |
+| `spindle-x86_64-linux-musl` | The server, a static musl binary with mimalloc as its allocator (the `-musl` images hold the same binary) |
 | `NOTICE.md` | Where the server's compiled-in Backblaze drive statistics come from, and Backblaze's conditions |
 | `SHA256SUMS`, `SHA256SUMS.asc` | Checksums of all of the above and their detached GPG signature |
 

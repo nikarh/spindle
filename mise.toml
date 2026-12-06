@@ -82,7 +82,7 @@ description = "Build the server's container image (glibc) as spindle:dev"
 run = "docker build -t spindle:dev ."
 
 [tasks.package]
-description = "Release builds of the agent and the server, and the agent's Arch Linux and Debian packages, in out/; the images' servers in image/"
+description = "Release builds of the agent and the server, and the agent's Arch Linux and Debian packages, in out/"
 depends = ["web:build", "drive-stats"]
 tools = { zig = "0.17.1", nfpm = "2.49.0", "github:rust-cross/cargo-zigbuild" = "0.24.1" }
 run = "scripts/package.sh"

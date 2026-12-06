@@ -5,8 +5,8 @@
 - `mise run dev`: the agent on fixtures (fake `smartctl` and `btrfs`, a made-up sysfs in `dev/`, no root and no real
   disks), the server, and the UI on http://localhost:5173.
 - `mise run check`: formatting, lints, tests, cargo-deny, and that generated files are current.
-- `mise run package`: the binaries of the agent (glibc 2.31 or later) and the server (static, musl), and the
-  agent's Arch and Debian packages, in `out/`; the server's binaries for its images (glibc and musl) in `image/`.
+- `mise run package`: the binaries of the agent (glibc 2.31 or later) and the server (glibc 2.31 or later, and
+  static with musl), and the agent's Arch and Debian packages, in `out/`.
 - `mise run docker`: the server's image (glibc; `docker build --build-arg VARIANT=musl .` for the musl one).
 - `mise run metadata`: regenerates the attribute metadata from Scrutiny's source.
 - `mise run drive-stats`: Backblaze's drive statistics (below). The tasks that build run it first.

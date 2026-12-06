@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Release binaries of the agent and the server (with the frontend embedded), and the agent's Arch Linux and Debian
-# packages, in out/; the server's binaries for its two images in image/. The agent runs on the host, which has glibc:
-# linked against it, the binary is smaller and gets glibc's allocator. It needs glibc 2.31 or later (Debian 11, Ubuntu
-# 20.04). The server is built twice: static (musl) for the release file and the -musl image, and linked against glibc
-# for the default image, which carries glibc's loader and libraries. The musl build has mimalloc in place of musl's
-# allocator, which keeps the memory the server frees (it grew until the container's limit killed it, with ~1 MB in use).
+# packages, in out/. The agent runs on the host, which has glibc: linked against it, the binary is smaller and gets
+# glibc's allocator. It needs glibc 2.31 or later (Debian 11, Ubuntu 20.04). The server is built twice, and both are
+# release files: linked against glibc (the same floor) for the default image, which carries glibc's loader and
+# libraries, and static (musl) for the -musl image. The musl build has mimalloc in place of musl's allocator, which
+# is slow and keeps the memory the server frees.
 #
 #   scripts/package.sh [x86_64|aarch64]
 #
@@ -69,14 +69,11 @@ SPINDLE_PKG_VERSION=${arch_version} nfpm package --config dist/packaging/nfpm.ya
   --packager archlinux --target "out/spindle-agent-${arch}.pkg.tar.zst"
 SPINDLE_PKG_VERSION=${deb_version} nfpm package --config dist/packaging/nfpm.yaml \
   --packager deb --target "out/spindle-agent_${goarch}.deb"
-cp "${agent}" "out/spindle-agent-${arch}"
-cp "${server}" "out/spindle-${arch}"
-# The images' binaries: not release files.
-mkdir -p image
-cp "${server}" "image/spindle-${arch}-musl"
-cp "${server_gnu}" "image/spindle-${arch}-gnu"
+cp "${agent}" "out/spindle-agent-${arch}-linux-gnu"
+cp "${server_gnu}" "out/spindle-${arch}-linux-gnu"
+cp "${server}" "out/spindle-${arch}-linux-musl"
 # Where the server's compiled-in Backblaze data comes from, and Backblaze's conditions: shipped next to the binaries
 # (not in the image).
 cp crates/spindle-drive-stats/data/NOTICE.md out/NOTICE.md
 echo "out/spindle-agent-${arch}.pkg.tar.zst (${arch_version}), out/spindle-agent_${goarch}.deb (${deb_version}),"
-echo "out/spindle-agent-${arch}, out/spindle-${arch}, out/NOTICE.md, image/spindle-${arch}-musl, image/spindle-${arch}-gnu"
+echo "out/spindle-agent-${arch}-linux-gnu, out/spindle-${arch}-linux-gnu, out/spindle-${arch}-linux-musl, out/NOTICE.md"

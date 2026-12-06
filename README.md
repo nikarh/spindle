@@ -164,8 +164,9 @@ sudo apt install ./spindle-agent_amd64.deb
 
 #### The files of a release
 
-Every [release](https://github.com/nikarh/spindle/releases) has the packages and the agent's binary, and the
-`latest` pre-release has the newest build of `main`. `SHA256SUMS.asc` signs the checksums of the files:
+Every [release](https://github.com/nikarh/spindle/releases) has the packages, the agent's binary
+(`spindle-agent-x86_64-linux-gnu`) and the server's two (`spindle-x86_64-linux-gnu`, `spindle-x86_64-linux-musl`),
+and the `latest` pre-release has the newest build of `main`. `SHA256SUMS.asc` signs the checksums of the files:
 
 ```sh
 base=https://github.com/nikarh/spindle/releases/latest/download
@@ -180,7 +181,7 @@ source in `out/`.
 
 #### Elsewhere
 
-Install the binary (`spindle-agent-x86_64`) as `/usr/bin/spindle-agent`, then install the files from `dist/`:
+Install the binary (`spindle-agent-x86_64-linux-gnu`) as `/usr/bin/spindle-agent`, then install the files from `dist/`:
 
 | From | To |
 |---|---|
@@ -207,7 +208,8 @@ and keeps the memory the server frees; the server and SQLite both allocate with 
 which can be changed with its [environment variables](https://microsoft.github.io/mimalloc/environment.html) (for
 example `MIMALLOC_PURGE_DELAY=0` hands freed memory back at once). The glibc build uses glibc's allocator.
 
-The static musl server is also a file of every release (`spindle-x86_64`).
+Both servers are also files of every release: `spindle-x86_64-linux-gnu` (glibc 2.31 or later) and
+`spindle-x86_64-linux-musl` (static, with mimalloc).
 
 ```yaml
 services:
