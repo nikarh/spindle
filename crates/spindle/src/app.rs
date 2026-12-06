@@ -9,7 +9,7 @@ use std::time::Duration;
 use sqlx::SqlitePool;
 use tokio::sync::{Notify, watch};
 
-use crate::agent::{Agent, Filesystem};
+use crate::agent::{Agent, Filesystem, Power};
 use crate::config::Config;
 use crate::db::{self, now};
 use crate::health::Level;
@@ -19,6 +19,9 @@ use crate::smart::{self, Report, State, TestKind};
 /// How often a disk running a self-test is read, for its progress.
 /// How often a running self-test's progress is read (only that, not the whole report).
 const PROGRESS_POLL: Duration = Duration::from_secs(5);
+/// How often whether the disks spin is asked: one call to the agent, which answers it with an ioctl per hard disk (no
+/// smartctl, nothing the disk counts as activity), so a disk shows asleep or awake within seconds of it changing.
+const POWER_POLL: Duration = Duration::from_secs(10);
 /// How long the agent may be out of reach before a notification says so: longer than it takes to restart.
 const AGENT_GRACE: i64 = 120;
 /// How often whether the agent is reached is checked, for notifications.
@@ -43,6 +46,8 @@ pub struct Disk {
     pub tests: TestSupport,
     /// Logical sectors.
     pub sectors: i64,
+    /// The agent tells whether it spins: while it sleeps it isn't probed with smartctl.
+    pub power: bool,
 }
 
 /// Which self-tests a disk runs, and how long it says they take.
@@ -104,6 +109,8 @@ pub struct App {
     pub notifier: Notifier,
     changed: watch::Sender<u64>,
     wake: Notify,
+    /// Reads the disks that are due now, rather than at the next probe.
+    probe: Notify,
 }
 
 /// A self-test's kind, for events: `Extended self-test`, `Extended self-test segment`.
@@ -147,6 +154,7 @@ impl App {
             notifier,
             changed: watch::Sender::new(0),
             wake: Notify::new(),
+            probe: Notify::new(),
         })
     }
 
@@ -180,6 +188,66 @@ impl App {
         tokio::spawn(async move { progress.progress_loop().await });
         let agent = Arc::clone(self);
         tokio::spawn(async move { agent.agent_loop().await });
+        let power = Arc::clone(self);
+        tokio::spawn(async move { power.power_loop().await });
+    }
+
+    /// Keeps whether each disk sleeps as it is between readings: the agent tells without waking a disk or running
+    /// smartctl. A disk that spun down is noted asleep; one that woke is noted awake, and read if it is due.
+    async fn power_loop(self: Arc<Self>) {
+        loop {
+            tokio::time::sleep(POWER_POLL).await;
+            // Without an answer (an agent from before the call, or an error) the probes find sleeping disks, as
+            // they do without it.
+            let states = match self.agent.power_states().await {
+                Ok(states) => states.unwrap_or_default(),
+                Err(e) => {
+                    tracing::debug!(error = %e, "Asking whether the disks spin failed");
+                    BTreeMap::new()
+                }
+            };
+            let (changed, due) = self.note_power(&states, now()).await;
+            if due {
+                self.probe.notify_one();
+            } else if changed {
+                self.notify();
+            }
+        }
+    }
+
+    /// Notes the disks' power states: `(changed, due)`, whether a disk's state changed, and whether one that woke is
+    /// due a reading.
+    async fn note_power(&self, states: &BTreeMap<String, Power>, ts: i64) -> (bool, bool) {
+        let interval = crate::schedule::secs(self.config.smart.interval);
+        let mut asleep = Vec::new();
+        let (mut changed, mut due) = (false, false);
+        {
+            let mut runtime = self.runtime();
+            for (name, disk) in &mut runtime.disks {
+                disk.power = states.contains_key(name);
+            }
+            for (name, power) in states {
+                let Some(disk) = runtime.disks.get_mut(name) else {
+                    continue;
+                };
+                // An unreadable disk stays so until it is read.
+                match (power, disk.state.as_str()) {
+                    (Power::Standby, "ok") => asleep.push((name.clone(), disk.id)),
+                    (Power::Active | Power::Idle, "standby") => {
+                        // Its last reading stands: it was awake for it.
+                        "ok".clone_into(&mut disk.state);
+                        changed = true;
+                        due |= disk.last_ok.is_none_or(|ok| ts - ok >= interval);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for (name, id) in asleep {
+            self.observe(&name, id, ts, "standby", None).await;
+            changed = true;
+        }
+        (changed, due)
     }
 
     /// Notifies when the agent has been out of reach for longer than [`AGENT_GRACE`], and when it answers again.
@@ -277,6 +345,7 @@ impl App {
             let probe = self.config.smart.probe.min(self.config.smart.interval);
             all = tokio::select! {
                 () = tokio::time::sleep(probe) => false,
+                () = self.probe.notified() => false,
                 () = self.wake.notified() => true,
             };
         }
@@ -391,9 +460,9 @@ impl App {
     async fn due(&self, name: &str, known: Option<i64>, ts: i64, all: bool) -> Option<bool> {
         let smart = &self.config.smart;
         let interval = crate::schedule::secs(smart.interval);
-        let (state, tried, mut last_ok) = self.runtime().disks.get(name).map_or_else(
-            || (String::new(), None, None),
-            |d| (d.state.clone(), d.last_read, d.last_ok),
+        let (state, tried, mut last_ok, power) = self.runtime().disks.get(name).map_or_else(
+            || (String::new(), None, None, false),
+            |d| (d.state.clone(), d.last_read, d.last_ok, d.power),
         );
         if last_ok.is_none()
             && let Some(id) = known
@@ -425,6 +494,10 @@ impl App {
         }
         if wake {
             return Some(true);
+        }
+        // Asleep, as the agent tells every few seconds: it is read once that finds it awake.
+        if state == "standby" && power {
+            return None;
         }
         last_ok
             .is_none_or(|ok| ts - ok >= interval)
@@ -1309,12 +1382,14 @@ mod slice_tests {
 
 #[cfg(test)]
 pub mod notify_tests {
+    use std::collections::BTreeMap;
     use std::sync::Arc;
 
     use sqlx::SqlitePool;
     use tokio::sync::mpsc;
 
     use super::App;
+    use crate::agent::Power;
     use crate::config::Config;
     use crate::db::{self, now};
     use crate::notify::{Message, Notifier};
@@ -1386,6 +1461,64 @@ pub mod notify_tests {
             },
             json: "{}".to_owned(),
         }
+    }
+
+    #[tokio::test]
+    async fn the_disks_power_states_keep_asleep_and_awake_current_between_readings() {
+        let pool = pool("power").await;
+        let (app, _messages) = app(&pool);
+        let ts = now();
+        app.store_report("sda", 1000, ts, &report(100, None, Vec::new()))
+            .await
+            .unwrap();
+        let id = app.runtime().disks["sda"].id;
+        let state = |app: &Arc<App>| app.runtime().disks["sda"].state.clone();
+        let of = |power| BTreeMap::from([("sda".to_owned(), power)]);
+
+        // Spun down after its reading: asleep, and not probed with smartctl while it is.
+        assert_eq!(
+            app.note_power(&of(Power::Standby), ts + 60).await,
+            (true, false)
+        );
+        assert_eq!(state(&app), "standby");
+        assert_eq!(app.due("sda", id, ts + 3600, false).await, None);
+        assert_eq!(
+            app.note_power(&of(Power::Standby), ts + 120).await,
+            (false, false)
+        );
+
+        // Awake again before its next reading is due: awake, read when due.
+        assert_eq!(
+            app.note_power(&of(Power::Idle), ts + 180).await,
+            (true, false)
+        );
+        assert_eq!(state(&app), "ok");
+        assert_eq!(
+            app.note_power(&of(Power::Active), ts + 240).await,
+            (false, false)
+        );
+
+        // Awake after sleeping through a reading: read now.
+        app.note_power(&of(Power::Standby), ts + 300).await;
+        assert_eq!(
+            app.note_power(&of(Power::Active), ts + 3600).await,
+            (true, true)
+        );
+
+        // An agent that doesn't tell: a sleeping disk is probed again.
+        app.note_power(&of(Power::Standby), ts + 3660).await;
+        app.note_power(&BTreeMap::new(), ts + 3720).await;
+        assert_eq!(state(&app), "standby");
+        assert_eq!(app.due("sda", id, ts + 3720, false).await, Some(false));
+
+        // An unreadable disk stays so until it is read.
+        app.observe("sda", id, ts + 3780, "error", Some("no".to_owned()))
+            .await;
+        assert_eq!(
+            app.note_power(&of(Power::Standby), ts + 3840).await,
+            (false, false)
+        );
+        assert_eq!(state(&app), "error");
     }
 
     #[tokio::test]

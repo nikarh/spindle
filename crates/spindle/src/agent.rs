@@ -10,7 +10,7 @@ use spindle_varlink::agent::{self as varlink, Client, Error};
 use crate::api::{AgentProblem, AgentProblemKind, AgentStatus};
 use crate::db::now;
 
-pub use spindle_varlink::agent::{Filesystem, Inventory, ScrubFile, ScrubState, TestKind};
+pub use spindle_varlink::agent::{Filesystem, Inventory, Power, ScrubFile, ScrubState, TestKind};
 
 pub struct Agent {
     client: Client,
@@ -182,6 +182,13 @@ impl Agent {
     pub async fn read_progress(&self, disk: &str) -> Result<String, CallError> {
         let disk = disk.to_owned();
         self.call(move |c| c.read_progress(&disk)).await
+    }
+
+    /// Whether each rotational disk spins, by kernel name. `None` from an agent from before the call.
+    pub async fn power_states(
+        &self,
+    ) -> Result<Option<std::collections::BTreeMap<String, Power>>, CallError> {
+        self.call(Client::power_states).await
     }
 
     pub async fn start_test(

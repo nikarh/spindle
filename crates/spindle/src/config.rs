@@ -75,8 +75,9 @@ pub struct Smart {
     /// How often an awake disk is read. A disk that sleeps is not woken for it: it is read once it is awake.
     #[serde(with = "duration")]
     pub interval: Duration,
-    /// How often a disk not read for `interval` is checked for being awake (without waking it), so one that wakes
-    /// between readings is read while it is up.
+    /// How often a disk not read for `interval` is checked for being awake with smartctl (without waking it), so one
+    /// that wakes between readings is read while it is up. A disk the agent tells the power state of is checked every
+    /// 10 seconds instead, and not probed while it sleeps.
     #[serde(with = "duration")]
     pub probe: Duration,
     /// A disk that has slept through every reading this long is woken to be read. `off`: never.
