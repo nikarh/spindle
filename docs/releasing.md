@@ -7,7 +7,7 @@
    opens a pull request titled `Release vX.Y.Z` with the release notes as its body.
 2. Review and merge it. The **Release** workflow tags the merge commit and creates the GitHub release with the notes.
 3. The **Publish** workflow builds the x86_64 binaries (the server with the frontend embedded twice, against glibc
-   2.35 or later and static with musl, and the agent against glibc 2.35 or later) and the agent's Arch Linux and
+   2.31 or later and static with musl, and the agent against glibc 2.31 or later) and the agent's Arch Linux and
    Debian packages, installs the `.deb` on the runner and checks the agent runs, wraps each server in a `FROM scratch`
    image (the glibc one with glibc's loader and libraries from Debian), checks both run read-only without capabilities
    as an arbitrary user and serve the UI to a trusted proxy only (`scripts/image-check.sh`), pushes them to
@@ -26,7 +26,7 @@ newest file:
 
 | Asset | Contents |
 | --- | --- |
-| `spindle-agent-x86_64` | The agent (glibc 2.35 or later: Debian 12, Ubuntu 22.04 and newer) |
+| `spindle-agent-x86_64` | The agent (glibc 2.31 or later: Debian 11, Ubuntu 20.04 and newer) |
 | `spindle-agent-x86_64.pkg.tar.zst` | The agent's Arch Linux package (binary, systemd unit, sysusers and tmpfiles entries) |
 | `spindle-agent_amd64.deb` | The agent's Debian package (the same files; it enables and starts the agent) |
 | `spindle-x86_64` | The server, a static musl binary with the UI embedded (the `-musl` images hold the same binary) |

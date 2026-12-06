@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Release binaries of the agent and the server (with the frontend embedded), and the agent's Arch Linux and Debian
 # packages, in out/; the server's binaries for its two images in image/. The agent runs on the host, which has glibc:
-# linked against it, the binary is smaller and gets glibc's allocator. It needs glibc 2.35 or later (Debian 12, Ubuntu
-# 22.04). The server is built twice: static (musl) for the release file and the -musl image, and linked against glibc
+# linked against it, the binary is smaller and gets glibc's allocator. It needs glibc 2.31 or later (Debian 11, Ubuntu
+# 20.04). The server is built twice: static (musl) for the release file and the -musl image, and linked against glibc
 # for the default image, which carries glibc's loader and libraries. The musl build has mimalloc in place of musl's
 # allocator, which keeps the memory the server frees (it grew until the container's limit killed it, with ~1 MB in use).
 #
@@ -19,7 +19,7 @@ case "${arch}" in
 esac
 cd "$(dirname "$0")/.."
 [[ -f web/dist/index.html ]] || { echo "web/dist is missing: mise run web:build" >&2; exit 1; }
-glibc=2.35
+glibc=2.31
 musl=${arch}-unknown-linux-musl
 gnu=${arch}-unknown-linux-gnu
 rustup target add "${musl}" "${gnu}" >/dev/null

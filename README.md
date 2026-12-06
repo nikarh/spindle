@@ -135,7 +135,7 @@ varlinkctl call /run/spindle/agent.sock io.spindle.Agent.Inventory '{}'
 
 The agent needs `smartctl` (smartmontools 7.0 or later) and, for scrubs, `btrfs` (btrfs-progs).
 
-The agent is for x86_64 Linux with glibc 2.35 or later (Debian 12, Ubuntu 22.04 and newer, Arch).
+The agent is for x86_64 Linux with glibc 2.31 or later (Debian 11, Ubuntu 20.04 and newer, Arch).
 
 #### Arch Linux
 
@@ -199,7 +199,7 @@ The image is `ghcr.io/nikarh/spindle`: `X.Y.Z`, `X.Y` and `latest` for releases,
 
 | Tags | |
 | --- | --- |
-| `latest`, `X.Y.Z`, `X.Y`, `main` | The server linked against glibc, with glibc's loader and the two libraries it needs (from Debian). The one to use: it holds about 8 MB |
+| `latest`, `X.Y.Z`, `X.Y`, `main` | The server linked against glibc, with glibc's loader and the libraries it needs (from Debian). The one to use: it holds about 8 MB |
 | `latest-musl`, `X.Y.Z-musl`, `X.Y-musl`, `main-musl` | The static musl binary alone, with mimalloc for its memory allocator. Smaller, but it holds about 30-40 MB |
 
 The musl build links [mimalloc](https://github.com/microsoft/mimalloc) in place of musl's allocator, which is slow

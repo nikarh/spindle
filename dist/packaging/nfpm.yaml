@@ -26,7 +26,7 @@ overrides:
       preremove: dist/packaging/arch/pre_remove.sh
   deb:
     depends:
-      - libc6 (>= 2.35)
+      - libc6 (>= 2.31)
       - smartmontools (>= 7.0)
     recommends:
       - btrfs-progs
