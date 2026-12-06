@@ -5,12 +5,13 @@
 # 2.28 or later (RHEL/Alma/Rocky 8, Debian 10, Ubuntu 18.10 and newer). The server is built twice, and both are
 # release files: linked against glibc (the same floor) for the default image, which carries glibc's loader and
 # libraries, and static (musl) for the -musl image. The musl build has mimalloc in place of musl's allocator, which
-# is slow and keeps the memory the server frees.
+# is slow and keeps the memory the server frees. Each binary carries the list of crates it was built from
+# (cargo-auditable's .dep-v0 section), which `cargo audit bin`, Syft, Trivy and Grype read.
 #
 #   scripts/package.sh [x86_64|aarch64]
 #
-# Needs zig, cargo-zigbuild and nfpm (mise run package installs them), a built frontend (web/dist) and the drive
-# statistics (mise run drive-stats).
+# Needs zig, cargo-zigbuild, cargo-auditable and nfpm (mise run package installs them), a built frontend (web/dist)
+# and the drive statistics (mise run drive-stats).
 set -euo pipefail
 arch=${1:-x86_64}
 case "${arch}" in
@@ -24,12 +25,18 @@ glibc=2.28
 musl=${arch}-unknown-linux-musl
 gnu=${arch}-unknown-linux-gnu
 rustup target add "${musl}" "${gnu}" >/dev/null
-cargo zigbuild --locked --release --target "${musl}" -p spindle
+# cargo auditable runs `cargo zigbuild` with itself as rustc's wrapper for this workspace's crates, which embeds the
+# dependency list in each binary.
+cargo auditable zigbuild --locked --release --target "${musl}" -p spindle
 # The suffix sets the oldest glibc the binary runs with.
-cargo zigbuild --locked --release --target "${gnu}.${glibc}" -p spindle-agent -p spindle
+cargo auditable zigbuild --locked --release --target "${gnu}.${glibc}" -p spindle-agent -p spindle
 agent=target/${gnu}/release/spindle-agent
 server=target/${musl}/release/spindle
 server_gnu=target/${gnu}/release/spindle
+# Each carries its dependency list (stripping keeps the section).
+for binary in "${agent}" "${server}" "${server_gnu}"; do
+  readelf -S -W "${binary}" | grep -q ' \.dep-v0 ' || { echo "${binary} has no dependency list" >&2; exit 1; }
+done
 
 stage=target/package
 rm -rf "${stage}"

@@ -88,7 +88,8 @@ jobs:
       # Backblaze's drive statistics, which the server compiles in: downloaded and verified by the Dockerfile's stage
       # (checking the ML-DSA signature takes OpenSSL 3.5, newer than the runner's).
       - run: docker build --target drive-stats --output type=local,dest=crates/spindle-drive-stats/data .
-      # The package task installs zig, cargo-zigbuild and nfpm (mise.toml) and builds the frontend first.
+      # The package task installs zig, cargo-zigbuild, cargo-auditable and nfpm (mise.toml) and builds the frontend
+      # first.
       - name: Build
         run: |
           SPINDLE_VERSION_SUFFIX="-dev.$(git rev-list --count HEAD)+${GITHUB_SHA::7}" mise run package ${{ matrix.arch }}
