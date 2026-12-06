@@ -1,11 +1,12 @@
 name: Publish
 
-# Builds the binaries and the agent's Arch and Debian packages once, then: pushes the server's container images to
-# ghcr.io, signs and uploads the release files, and adds the Arch package to the pacman repository (pacman-x86_64 for
-# releases, pacman-latest-x86_64 for builds of main). Runs when a release is published (images `X.Y.Z`, `X.Y` and
-# `latest`), and for the `latest` pre-release when the Latest workflow calls it (images `main`, `sha-<commit>` and the
-# build's version, e.g. `0.1.0-dev.205-abc1234`). The plain tags are the server linked against glibc; the same tags
-# with `-musl` the static musl binary alone. Run by hand, it publishes a release's tag again.
+# Builds the binaries and the agent's Arch and Debian packages once, for x86_64 and aarch64, then: pushes the server's
+# container images (amd64 and arm64) to ghcr.io, signs and uploads the release files, and adds the Arch packages to
+# the pacman repositories (pacman-<arch> for releases, pacman-latest-<arch> for builds of main). Runs when a release
+# is published (images `X.Y.Z`, `X.Y` and `latest`), and for the `latest` pre-release when the Latest workflow calls
+# it (images `main`, `sha-<commit>` and the build's version, e.g. `0.1.0-dev.205-abc1234`). The plain tags are the
+# server linked against glibc; the same tags with `-musl` the static musl binary alone. Run by hand, it publishes a
+# release's tag again.
 on:
   release:
     types: [published]
@@ -42,7 +43,7 @@ jobs:
       github.repository_owner == 'nikarh'
       && (github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     permissions:
       contents: read
       packages: write
@@ -74,35 +75,40 @@ jobs:
           SPINDLE_VERSION_SUFFIX: ${{ inputs.version-suffix }}
         run: |
           set -euo pipefail
-          # The package task installs zig, cargo-zigbuild and nfpm (mise.toml) and builds the frontend first.
-          mise run package
-          out/spindle-x86_64-linux-gnu --version
-          out/spindle-x86_64-linux-musl --version
-          out/spindle-agent-x86_64-linux-gnu --version
+          # The package task installs zig, cargo-zigbuild and nfpm (mise.toml) and builds the frontend first. aarch64 is
+          # cross-compiled.
+          mise run package x86_64
+          mise run package aarch64
+          target/bin/spindle-x86_64-linux-gnu --version
+          target/bin/spindle-x86_64-linux-musl --version
+          target/bin/spindle-agent-x86_64-linux-gnu --version
+          # What the archives hold, the architecture, loader and libraries (those the image has), static musl: aarch64
+          # can't run here.
+          scripts/check-binaries.sh x86_64
+          scripts/check-binaries.sh aarch64
 
-          for variant in gnu musl; do
-            root=ci-rootfs/amd64-$variant
-            mkdir -p "$root"
-            install -m 755 "out/spindle-x86_64-linux-$variant" "$root/spindle"
-            # A new named volume copies this mode, so any uid can create the database.
-            mkdir -m 1777 "$root/data"
+          for platform in amd64:x86_64 arm64:aarch64; do
+            for variant in gnu musl; do
+              root=ci-rootfs/${platform%:*}-$variant
+              mkdir -p "$root"
+              install -m 755 "target/bin/spindle-${platform#*:}-linux-$variant" "$root/spindle"
+              # A new named volume copies this mode, so any uid can create the database.
+              mkdir -m 1777 "$root/data"
+            done
           done
-          ldd ci-rootfs/amd64-gnu/spindle | grep -q 'libc.so.6 =>'
-          if ldd ci-rootfs/amd64-musl/spindle > /dev/null 2>&1; then echo "the musl server isn't static" >&2; exit 1; fi
       - name: The agent's unit is valid
         run: |
           sudo cp dist/spindle-agent.service /etc/systemd/system/
-          sudo install -m 0755 out/spindle-agent-x86_64-linux-gnu /usr/bin/spindle-agent
+          sudo install -m 0755 target/bin/spindle-agent-x86_64-linux-gnu /usr/bin/spindle-agent
           systemd-analyze verify /etc/systemd/system/spindle-agent.service
           sudo rm /etc/systemd/system/spindle-agent.service /usr/bin/spindle-agent
       - run: scripts/check-deb.sh out/spindle-agent_amd64.deb
-      - name: Build the images
+      - name: Build the images (amd64)
         run: |
           set -euo pipefail
           for variant in gnu musl; do
-            docker build -f Dockerfile.ci --build-arg TARGETARCH=amd64 --build-arg VARIANT=$variant -t spindle:$variant \
-              --label "org.opencontainers.image.version=$(out/spindle-x86_64-linux-gnu --version | cut -d' ' -f2)" \
-              --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" .
+            docker build -f Dockerfile.ci --build-arg TARGETARCH=amd64 --build-arg VARIANT=$variant \
+              -t spindle:$variant .
           done
       - name: Check both run read-only, without capabilities, as any user
         run: |
@@ -110,32 +116,51 @@ jobs:
           for variant in gnu musl; do
             scripts/image-check.sh spindle:$variant
           done
-      - name: Push the images
+      # Only where the runner emulates arm64 (binfmt_misc with qemu); scripts/check-binaries.sh has checked its files.
+      - name: Run the arm64 images
+        run: |
+          set -euo pipefail
+          if [[ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]]; then
+            echo "::notice::This runner doesn't emulate arm64: its images are checked by their files only"
+            exit 0
+          fi
+          for variant in gnu musl; do
+            docker build -q --platform linux/arm64 -f Dockerfile.ci --build-arg VARIANT=$variant \
+              -t spindle:$variant-arm64 . > /dev/null
+            docker run --rm --platform linux/arm64 spindle:$variant-arm64 --version
+          done
+      - name: Push the images (amd64 and arm64)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          version=$(target/bin/spindle-x86_64-linux-gnu --version | cut -d' ' -f2)
           if [[ $TAG == latest ]]; then
             tags=(main "sha-$(git rev-parse HEAD)")
             # The build's version too, with - for + (which tags can't have): 0.1.0-dev.205-abc1234. Not when run by
             # hand without a suffix, which would be a release's version.
-            version=$(out/spindle-x86_64-linux-gnu --version | cut -d' ' -f2)
             [[ $version != *-dev.* ]] || tags+=("${version//+/-}")
           else
             version=${TAG#v}
             tags=("$version" "${version%.*}" latest)
           fi
           docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+          # A builder that pushes images of several platforms under one tag; Dockerfile.ci only copies files, so
+          # nothing of arm64 runs.
+          docker buildx create --use --driver docker-container > /dev/null
+          labels=(--label "org.opencontainers.image.version=$version"
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)")
           # glibc under the plain tags, musl under the same with -musl.
           for variant in gnu musl; do
             suffix=
             [[ $variant == gnu ]] || suffix=-$variant
-            for tag in "${tags[@]}"; do
-              docker tag spindle:$variant "$IMAGE:$tag$suffix"
-              docker push "$IMAGE:$tag$suffix"
-            done
-            digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:${tags[0]}$suffix")
-            echo "Pushed \`$IMAGE\` ($variant): ${tags[*]/%/$suffix}, digest \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+            refs=()
+            for tag in "${tags[@]}"; do refs+=(--tag "$IMAGE:$tag$suffix"); done
+            docker buildx build -f Dockerfile.ci --build-arg VARIANT=$variant --platform linux/amd64,linux/arm64 \
+              --push "${labels[@]}" "${refs[@]}" .
+            digest=$(docker buildx imagetools inspect "$IMAGE:${tags[0]}$suffix" --format '{{.Manifest.Digest}}')
+            echo "Pushed \`$IMAGE\` ($variant, amd64 and arm64): ${tags[*]/%/$suffix}, digest \`$digest\`" \
+              >> "$GITHUB_STEP_SUMMARY"
             echo >> "$GITHUB_STEP_SUMMARY"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -186,10 +211,14 @@ jobs:
           done
 
   pacman:
-    name: pacman repository
+    name: pacman repository (${{ matrix.arch }})
     needs: [upload]
+    strategy:
+      matrix:
+        arch: [x86_64, aarch64]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # repo-add only reads the packages, so the x86_64 image does both architectures.
     container: archlinux:base
     environment: release
     defaults:
@@ -197,7 +226,7 @@ jobs:
         shell: bash
     # The database is downloaded, changed and uploaded again.
     concurrency:
-      group: pacman-${{ (inputs.tag || github.event.release.tag_name) == 'latest' && 'latest' || 'release' }}
+      group: pacman-${{ (inputs.tag || github.event.release.tag_name) == 'latest' && 'latest-' || '' }}${{ matrix.arch }}
       cancel-in-progress: false
     steps:
       - run: pacman -Syu --noconfirm --needed git github-cli
@@ -214,7 +243,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh release download "$TAG" --dir release --pattern SHA256SUMS --pattern 'spindle-agent-x86_64.pkg.tar.zst'
+          gh release download "$TAG" --dir release --pattern SHA256SUMS \
+            --pattern 'spindle-agent-${{ matrix.arch }}.pkg.tar.zst'
           cd release && sha256sum --ignore-missing --strict -c SHA256SUMS
       - name: Import the signing key
         env:
@@ -233,13 +263,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
+          package=release/spindle-agent-${{ matrix.arch }}.pkg.tar.zst
           if [[ "$TAG" == latest ]]; then
-            scripts/pacman-repo.sh pacman-latest-x86_64 100 release/spindle-agent-x86_64.pkg.tar.zst
+            scripts/pacman-repo.sh pacman-latest-${{ matrix.arch }} 100 "$package"
           else
-            scripts/pacman-repo.sh pacman-x86_64 0 release/spindle-agent-x86_64.pkg.tar.zst
+            scripts/pacman-repo.sh pacman-${{ matrix.arch }} 0 "$package"
           fi
-      # Installed as a user would (see the README).
+      # Installed as a user would (see the README); only where it runs.
       - name: Check pacman installs it from the repository
+        if: matrix.arch == 'x86_64'
         run: |
           set -euo pipefail
           repo=pacman-${{ env.TAG == 'latest' && 'latest-' || '' }}x86_64

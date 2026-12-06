@@ -6,14 +6,17 @@
    workspace version in `Cargo.toml`, regenerates `CHANGELOG.md` with git-cliff from the conventional commits, and
    opens a pull request titled `Release vX.Y.Z` with the release notes as its body.
 2. Review and merge it. The **Release** workflow tags the merge commit and creates the GitHub release with the notes.
-3. The **Publish** workflow builds the x86_64 binaries (the server with the frontend embedded twice, against glibc
-   2.31 or later and static with musl, and the agent against glibc 2.31 or later) and the agent's Arch Linux and
-   Debian packages, installs the `.deb` on the runner and checks the agent runs, wraps each server in a `FROM scratch`
-   image (the glibc one with glibc's loader and libraries from Debian), checks both run read-only without capabilities
-   as an arbitrary user and serve the UI to a trusted proxy only (`scripts/image-check.sh`), pushes them to
-   `ghcr.io/nikarh/spindle` as `X.Y.Z`, `X.Y` and `latest` (glibc) and the same with `-musl`, writes
-   `SHA256SUMS` and its GPG signature, and uploads everything to the release. Then it adds the Arch package to the
-   pacman repository and installs it from there, as a user would.
+3. The **Publish** workflow builds the binaries for x86_64 and aarch64 (cross-compiled; the server with the frontend
+   embedded twice, against glibc 2.31 or later and static with musl, and the agent against glibc 2.31 or later) and
+   the agent's Arch Linux and Debian packages, checks each binary's architecture, loader and libraries
+   (`scripts/check-binaries.sh`), installs the amd64 `.deb` on the runner and checks the agent runs, wraps each server
+   in a `FROM scratch` image (the glibc one with glibc's loader and libraries from Debian), checks both amd64 images
+   run read-only without capabilities as an arbitrary user and serve the UI to a trusted proxy only
+   (`scripts/image-check.sh`) and runs the arm64 ones if the runner emulates arm64, pushes them to
+   `ghcr.io/nikarh/spindle` for `linux/amd64` and `linux/arm64` as `X.Y.Z`, `X.Y` and `latest` (glibc) and the same
+   with `-musl`, writes `SHA256SUMS` and its GPG signature, and uploads everything to the release. Then it adds each
+   Arch package to the pacman repository of its architecture and installs the x86_64 one from there, as a user
+   would.
 
 Every push to `main` also updates the `latest` pre-release (the **Latest** workflow): the tag moves to the new
 commit, the notes list the unreleased changes, and Publish uploads the same files, signed the same way, with the
@@ -23,16 +26,15 @@ version marked as a build of main (`0.1.1-dev.205+abc1234`: the commits up to it
 `releases/latest` keeps pointing at the newest `vX.Y.Z`.
 
 Asset names never change, so `https://github.com/nikarh/spindle/releases/latest/download/<name>` always points at the
-newest file:
+newest file. `<arch>` is `x86_64` or `aarch64`, `<debarch>` `amd64` or `arm64`:
 
 | Asset | Contents |
 | --- | --- |
-| `spindle-agent-x86_64-linux-gnu` | The agent (glibc 2.31 or later: Debian 11, Ubuntu 20.04 and newer) |
-| `spindle-agent-x86_64.pkg.tar.zst` | The agent's Arch Linux package (binary, systemd unit, sysusers and tmpfiles entries) |
-| `spindle-agent_amd64.deb` | The agent's Debian package (the same files; it enables and starts the agent) |
-| `spindle-x86_64-linux-gnu` | The server with the UI embedded, linked against glibc 2.31 or later (the plain images hold the same binary) |
-| `spindle-x86_64-linux-musl` | The server, a static musl binary with mimalloc as its allocator (the `-musl` images hold the same binary) |
-| `NOTICE.md` | Where the server's compiled-in Backblaze drive statistics come from, and Backblaze's conditions |
+| `spindle-agent-<arch>-linux-gnu.tar.gz` | The agent (glibc 2.31 or later: Debian 11, Ubuntu 20.04 and newer), with the license files and the README |
+| `spindle-agent-<arch>.pkg.tar.zst` | The agent's Arch Linux package (binary, systemd unit, sysusers and tmpfiles entries) |
+| `spindle-agent_<debarch>.deb` | The agent's Debian package (the same files; it enables and starts the agent) |
+| `spindle-<arch>-linux-gnu.tar.gz` | The server with the UI embedded, linked against glibc 2.31 or later (the plain images hold the same binary), with the license files, the README and `NOTICE.md` (where the compiled-in Backblaze drive statistics come from, and Backblaze's conditions) |
+| `spindle-<arch>-linux-musl.tar.gz` | The server, a static musl binary with mimalloc as its allocator (the `-musl` images hold the same binary), with the same files |
 | `SHA256SUMS`, `SHA256SUMS.asc` | Checksums of all of the above and their detached GPG signature |
 
 Builds of `main` are packaged with the number of commits up to them, so each is newer than the one before:
@@ -41,9 +43,9 @@ Builds of `main` are packaged with the number of commits up to them, so each is 
 
 ## The pacman repository
 
-Two pre-releases hold pacman repositories, signed by the release key like everything else
-(`scripts/pacman-repo.sh`): `pacman-x86_64` has every release, `pacman-latest-x86_64` the newest 100 builds of
-`main`. pacman reads them as `Server = https://github.com/nikarh/spindle/releases/download/pacman-$arch` (or
+Pre-releases hold pacman repositories, signed by the release key like everything else
+(`scripts/pacman-repo.sh`) for each architecture: `pacman-x86_64` and `pacman-aarch64` have every release,
+`pacman-latest-x86_64` and `pacman-latest-aarch64` the newest 100 builds of `main`. pacman reads them as `Server = https://github.com/nikarh/spindle/releases/download/pacman-$arch` (or
 `pacman-latest-$arch`). A version already in a repository is never replaced, and an older one is never added.
 
 Dependabot's pull requests are merged by the **Auto-merge** workflow once every required check is green. The
