@@ -31,8 +31,16 @@ function subscribe(listener: () => void): () => void {
 
 function snapshot(): Route {
   if (window.location.hash !== currentHash) {
+    const previous = current
     currentHash = window.location.hash
     current = parse(currentHash)
+    // Another page (not another filter of the same one): back to its top.
+    if (
+      previous.screen !== current.screen ||
+      previous.params.get('id') !== current.params.get('id')
+    ) {
+      window.scrollTo({ top: 0 })
+    }
   }
   return current
 }
