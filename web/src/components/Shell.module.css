@@ -194,6 +194,11 @@
   flex-direction: column;
 }
 
+/* What comes first on a page starts at the page's own padding, right under the header. */
+.content > :first-child {
+  margin-top: 0;
+}
+
 .content[data-stale] {
   opacity: 0.5;
   filter: saturate(0.3);
