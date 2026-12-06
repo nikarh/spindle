@@ -212,10 +212,12 @@ jobs:
             [[ $variant == gnu ]] || suffix=-$variant
             refs=()
             for tag in "${tags[@]}"; do refs+=(--tag "$IMAGE:$tag$suffix"); done
-            # No provenance attestation: buildx would add an unsigned one to the index (as an unknown/unknown
-            # platform), which nothing reads.
+            # With BuildKit's attestations of each platform: an SBOM (its Syft scan of the image, which reads the
+            # crates in the binary and, in the glibc one, the libc6 package) and SLSA provenance. Its max mode records
+            # the build's arguments and the Dockerfile: VARIANT and the labels above, nothing secret. They show as
+            # unknown/unknown platforms in the index.
             docker buildx build -f Dockerfile.ci --build-arg VARIANT=$variant --platform linux/amd64,linux/arm64 \
-              --provenance=false --push "${labels[@]}" "${refs[@]}" .
+              --sbom=true --provenance=mode=max --push "${labels[@]}" "${refs[@]}" .
             digest=$(docker buildx imagetools inspect "$IMAGE:${tags[0]}$suffix" --format '{{.Manifest.Digest}}')
             echo "Pushed \`$IMAGE\` ($variant, amd64 and arm64): ${tags[*]/%/$suffix}, digest \`$digest\`" \
               >> "$GITHUB_STEP_SUMMARY"
