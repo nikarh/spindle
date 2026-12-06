@@ -199,8 +199,8 @@ The image is `ghcr.io/nikarh/spindle`: `X.Y.Z`, `X.Y` and `latest` for releases,
 
 | Tags | |
 | --- | --- |
-| `latest`, `X.Y.Z`, `X.Y`, `main` | The server linked against glibc, with glibc's loader and the two libraries it needs (from Debian). The one to use: musl's memory allocator keeps what the server frees, so the musl image's memory grows for as long as it runs |
-| `latest-musl`, `X.Y.Z-musl`, `X.Y-musl`, `main-musl` | The static musl binary alone |
+| `latest`, `X.Y.Z`, `X.Y`, `main` | The server linked against glibc, with glibc's loader and the two libraries it needs (from Debian). The one to use: it holds about 8 MB |
+| `latest-musl`, `X.Y.Z-musl`, `X.Y-musl`, `main-musl` | The static musl binary alone, with mimalloc for its memory allocator (musl's own keeps what the server frees). Smaller, but it holds about 15-20 MB |
 
 The static musl server is also a file of every release (`spindle-x86_64`).
 

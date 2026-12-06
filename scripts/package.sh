@@ -3,8 +3,8 @@
 # packages, in out/; the server's binaries for its two images in image/. The agent runs on the host, which has glibc:
 # linked against it, the binary is smaller and gets glibc's allocator. It needs glibc 2.35 or later (Debian 12, Ubuntu
 # 22.04). The server is built twice: static (musl) for the release file and the -musl image, and linked against glibc
-# for the default image, which carries glibc's loader and libraries: musl's allocator keeps the memory the server frees
-# (its memory grew until the container's limit killed it, with ~1 MB in use).
+# for the default image, which carries glibc's loader and libraries. The musl build has mimalloc in place of musl's
+# allocator, which keeps the memory the server frees (it grew until the container's limit killed it, with ~1 MB in use).
 #
 #   scripts/package.sh [x86_64|aarch64]
 #

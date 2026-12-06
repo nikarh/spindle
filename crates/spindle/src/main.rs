@@ -47,6 +47,8 @@ Options:
 ";
 
 fn main() -> ExitCode {
+    #[cfg(target_env = "musl")]
+    tune_allocator();
     let mut args = pico_args::Arguments::from_env();
     if args.contains(["-h", "--help"]) {
         let _ = std::io::stdout().write_all(HELP.as_bytes());
@@ -226,4 +228,24 @@ fn import_command(mut args: pico_args::Arguments) -> ExitCode {
         })
     });
     finish(result)
+}
+
+/// The static musl binary has mimalloc in place of musl's malloc (libmimalloc-sys's `override`), for Rust and SQLite
+/// alike: musl's own keeps most of what the server frees, so it grew with every call (2 GB after 30,000 overviews).
+/// mimalloc's defaults hold 30-40 MB, so it hands freed memory back at once (`purge_delay` 0) and commits its arena only
+/// as it's used (`arena_eager_commit` 0): 15-20 MB then, flat. The glibc build keeps glibc's allocator.
+#[cfg(target_env = "musl")]
+#[expect(
+    unsafe_code,
+    reason = "mimalloc's options are only set through its C API"
+)]
+fn tune_allocator() {
+    // Their places in mimalloc 3's mi_option_e, which libmimalloc-sys doesn't name.
+    const ARENA_EAGER_COMMIT: libmimalloc_sys::mi_option_t = 4;
+    const PURGE_DELAY: libmimalloc_sys::mi_option_t = 15;
+    // SAFETY: plain setters of mimalloc's option table, valid at any time.
+    unsafe {
+        libmimalloc_sys::mi_option_set(ARENA_EAGER_COMMIT, 0);
+        libmimalloc_sys::mi_option_set(PURGE_DELAY, 0);
+    }
 }

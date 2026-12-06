@@ -4,7 +4,8 @@
 # from the package) to read disks and run tests and scrubs, through the agent's unix socket (see the README).
 #
 # VARIANT=gnu (the default): the server linked against glibc, with glibc's loader and the libraries it needs, and
-# nothing else: musl's allocator keeps the memory the server frees. VARIANT=musl: a static musl binary alone.
+# nothing else. VARIANT=musl: a static musl binary alone, with mimalloc in place of musl's allocator (which keeps the
+# memory the server frees).
 ARG VARIANT=gnu
 
 # The frontend is the same for every architecture: build it once, natively.
