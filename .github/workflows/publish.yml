@@ -74,7 +74,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          install_args: node
+          install_args: node syft
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
@@ -83,7 +83,7 @@ jobs:
       # (checking the ML-DSA signature takes OpenSSL 3.5, newer than the runner's).
       - run: docker build --target drive-stats --output type=local,dest=crates/spindle-drive-stats/data .
       # The package task installs zig, cargo-zigbuild, cargo-auditable and nfpm (mise.toml) and builds the frontend
-      # first. aarch64 is cross-compiled.
+      # first; syft makes the archives' SBOMs. aarch64 is cross-compiled.
       - name: Build the binaries and the agent's packages
         env:
           SPINDLE_VERSION_SUFFIX: ${{ inputs.version-suffix }}

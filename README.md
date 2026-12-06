@@ -169,8 +169,9 @@ sudo apt install ./spindle-agent_amd64.deb
 Every [release](https://github.com/nikarh/spindle/releases) has, for `x86_64` and `aarch64` (`<arch>` below), the
 packages, the agent's binary (`spindle-agent-<arch>-linux-gnu.tar.gz`) and the server's two
 (`spindle-<arch>-linux-gnu.tar.gz`, `spindle-<arch>-linux-musl.tar.gz`), and the `latest` pre-release has the newest
-build of `main`. Each archive holds the executable, the license files, the README and `CHANGELOG.md` (the server's
-also `NOTICE.md`), with no directory around them. `SHA256SUMS.asc` signs the checksums of the files:
+build of `main`. Each archive holds the executable, the license files, the README and `CHANGELOG.md` (the server's also
+`NOTICE.md`), with no directory around them, and has an SBOM next to it (`<archive>.spdx.json`, SPDX 2.3: the crates its
+executable is built from). `SHA256SUMS.asc` signs the checksums of the files:
 
 ```sh
 base=https://github.com/nikarh/spindle/releases/latest/download

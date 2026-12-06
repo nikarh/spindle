@@ -84,12 +84,12 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          install_args: node
+          install_args: node syft
       # Backblaze's drive statistics, which the server compiles in: downloaded and verified by the Dockerfile's stage
       # (checking the ML-DSA signature takes OpenSSL 3.5, newer than the runner's).
       - run: docker build --target drive-stats --output type=local,dest=crates/spindle-drive-stats/data .
       # The package task installs zig, cargo-zigbuild, cargo-auditable and nfpm (mise.toml) and builds the frontend
-      # first.
+      # first; syft makes the archives' SBOMs.
       - name: Build
         run: |
           SPINDLE_VERSION_SUFFIX="-dev.$(git rev-list --count HEAD)+${GITHUB_SHA::7}" mise run package ${{ matrix.arch }}
