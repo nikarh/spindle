@@ -2,10 +2,10 @@
 # Release archives of the agent and the server (with the frontend embedded), and the agent's Arch Linux and Debian
 # packages, in out/; the bare binaries in target/bin/ (for the images and checks, not release files). The agent runs
 # on the host, which has glibc: linked against it, the binary is smaller and gets glibc's allocator. It needs glibc
-# 2.31 or later (Debian 11, Ubuntu 20.04). The server is built twice, and both are release files: linked against
-# glibc (the same floor) for the default image, which carries glibc's loader and libraries, and static (musl) for the
-# -musl image. The musl build has mimalloc in place of musl's allocator, which is slow and keeps the memory the server
-# frees.
+# 2.28 or later (RHEL/Alma/Rocky 8, Debian 10, Ubuntu 18.10 and newer). The server is built twice, and both are
+# release files: linked against glibc (the same floor) for the default image, which carries glibc's loader and
+# libraries, and static (musl) for the -musl image. The musl build has mimalloc in place of musl's allocator, which
+# is slow and keeps the memory the server frees.
 #
 #   scripts/package.sh [x86_64|aarch64]
 #
@@ -20,7 +20,7 @@ case "${arch}" in
 esac
 cd "$(dirname "$0")/.."
 [[ -f web/dist/index.html ]] || { echo "web/dist is missing: mise run web:build" >&2; exit 1; }
-glibc=2.31
+glibc=2.28
 musl=${arch}-unknown-linux-musl
 gnu=${arch}-unknown-linux-gnu
 rustup target add "${musl}" "${gnu}" >/dev/null
@@ -75,6 +75,9 @@ SPINDLE_PKG_VERSION=${deb_version} nfpm package --config dist/packaging/nfpm.yam
 # alone. The same bytes for the same commit: owners, order, times and gzip's header are fixed.
 mtime=$(git log -1 --format=%ct 2>/dev/null || echo 0)
 mkdir -p target/bin
+# git-cliff's changelog, from the first release PR on.
+changelog=()
+[[ ! -f CHANGELOG.md ]] || changelog=(CHANGELOG.md)
 archive() { # <release name> <binary> <name in the archive> [more files]
   local name=$1 binary=$2 exe=$3 dir=target/archive/$1
   shift 3
@@ -82,7 +85,7 @@ archive() { # <release name> <binary> <name in the archive> [more files]
   mkdir -p "${dir}"
   install -m 0755 "${binary}" "target/bin/${name}"
   install -m 0755 "${binary}" "${dir}/${exe}"
-  install -m 0644 LICENSE-MIT LICENSE-APACHE README.md "$@" "${dir}/"
+  install -m 0644 LICENSE-MIT LICENSE-APACHE README.md "${changelog[@]}" "$@" "${dir}/"
   local files
   mapfile -t files < <(cd "${dir}" && ls)
   tar --owner=0 --group=0 --numeric-owner --sort=name --mtime="@${mtime}" -C "${dir}" -cf - "${files[@]}" \
