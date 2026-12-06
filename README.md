@@ -17,8 +17,8 @@ and its history. What it does differently:
 - **It is lighter:** one unprivileged container, no InfluxDB, and a small agent on the host for the disk access.
 - **It imports Scrutiny's history**, so you keep what you have.
 
-What it doesn't do: Spindle watches the host it runs on, not many machines from one page. It runs on x86_64 Linux,
-scrubs only btrfs filesystems, and notifies only through [ntfy](https://ntfy.sh).
+What it doesn't do: Spindle watches the host it runs on, not many machines from one page. It runs on Linux (x86_64
+and aarch64), scrubs only btrfs filesystems, and notifies only through [ntfy](https://ntfy.sh).
 
 ## Screenshots
 
@@ -135,7 +135,8 @@ varlinkctl call /run/spindle/agent.sock io.spindle.Agent.Inventory '{}'
 
 The agent needs `smartctl` (smartmontools 7.0 or later) and, for scrubs, `btrfs` (btrfs-progs).
 
-The agent is for x86_64 Linux with glibc 2.31 or later (Debian 11, Ubuntu 20.04 and newer, Arch).
+The agent is for x86_64 and aarch64 (arm64) Linux with glibc 2.31 or later (Debian 11, Ubuntu 20.04 and newer,
+Arch).
 
 #### Arch Linux
 
@@ -151,11 +152,12 @@ sudo pacman -Sy spindle-agent
 sudo systemctl enable --now spindle-agent
 ```
 
-`pacman-$arch` has the releases; `pacman-latest-$arch` has every build of `main` instead.
+`pacman-$arch` has the releases; `pacman-latest-$arch` has every build of `main` instead. Both exist for `x86_64` and
+`aarch64`.
 
 #### Debian and Ubuntu
 
-The `.deb` creates the agent's user and group and starts it:
+The `.deb` creates the agent's user and group and starts it (`spindle-agent_arm64.deb` on arm64):
 
 ```sh
 curl -fLO https://github.com/nikarh/spindle/releases/latest/download/spindle-agent_amd64.deb
@@ -164,9 +166,10 @@ sudo apt install ./spindle-agent_amd64.deb
 
 #### The files of a release
 
-Every [release](https://github.com/nikarh/spindle/releases) has the packages, the agent's binary
-(`spindle-agent-x86_64-linux-gnu`) and the server's two (`spindle-x86_64-linux-gnu`, `spindle-x86_64-linux-musl`),
-and the `latest` pre-release has the newest build of `main`. `SHA256SUMS.asc` signs the checksums of the files:
+Every [release](https://github.com/nikarh/spindle/releases) has, for `x86_64` and `aarch64` (`<arch>` below), the
+packages, the agent's binary (`spindle-agent-<arch>-linux-gnu`) and the server's two (`spindle-<arch>-linux-gnu`,
+`spindle-<arch>-linux-musl`), and the `latest` pre-release has the newest build of `main`. `SHA256SUMS.asc` signs
+the checksums of the files:
 
 ```sh
 base=https://github.com/nikarh/spindle/releases/latest/download
@@ -181,7 +184,8 @@ source in `out/`.
 
 #### Elsewhere
 
-Install the binary (`spindle-agent-x86_64-linux-gnu`) as `/usr/bin/spindle-agent`, then install the files from `dist/`:
+Install the binary (`spindle-agent-x86_64-linux-gnu`, or `spindle-agent-aarch64-linux-gnu`) as
+`/usr/bin/spindle-agent`, then install the files from `dist/`:
 
 | From | To |
 |---|---|
@@ -197,8 +201,8 @@ The unit sets up the agent's user and sandbox as [The agent's privileges](#the-a
 
 The image is `ghcr.io/nikarh/spindle`: `X.Y.Z`, `X.Y` and `latest` for releases, `main` for the newest build of
 `main`. Each build of `main` is also tagged with its version, such as `0.1.0-dev.205-abc1234` (205 commits, then the
-commit; `spindle --version` says `0.1.0-dev.205+abc1234`). It comes in two variants, neither with a shell or anything
-else of a distribution:
+commit; `spindle --version` says `0.1.0-dev.205+abc1234`). Every tag is for `linux/amd64` and `linux/arm64`. It comes
+in two variants, neither with a shell or anything else of a distribution:
 
 | Tags | |
 | --- | --- |
@@ -210,8 +214,8 @@ and keeps the memory the server frees; the server and SQLite both allocate with 
 which can be changed with its [environment variables](https://microsoft.github.io/mimalloc/environment.html) (for
 example `MIMALLOC_PURGE_DELAY=0` hands freed memory back at once). The glibc build uses glibc's allocator.
 
-Both servers are also files of every release: `spindle-x86_64-linux-gnu` (glibc 2.31 or later) and
-`spindle-x86_64-linux-musl` (static, with mimalloc).
+Both servers are also files of every release, for `x86_64` and `aarch64`: `spindle-<arch>-linux-gnu` (glibc 2.31 or
+later) and `spindle-<arch>-linux-musl` (static, with mimalloc).
 
 ```yaml
 services:

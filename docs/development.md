@@ -6,7 +6,8 @@
   disks), the server, and the UI on http://localhost:5173.
 - `mise run check`: formatting, lints, tests, cargo-deny, and that generated files are current.
 - `mise run package`: the binaries of the agent (glibc 2.31 or later) and the server (glibc 2.31 or later, and
-  static with musl), and the agent's Arch and Debian packages, in `out/`.
+  static with musl), and the agent's Arch and Debian packages, in `out/`; `mise run package aarch64` cross-compiles
+  them for arm64. `scripts/check-binaries.sh <x86_64|aarch64>` checks what they link against without running them.
 - `mise run docker`: the server's image (glibc; `docker build --build-arg VARIANT=musl .` for the musl one).
 - `mise run metadata`: regenerates the attribute metadata from Scrutiny's source.
 - `mise run drive-stats`: Backblaze's drive statistics (below). The tasks that build run it first.
