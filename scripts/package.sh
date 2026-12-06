@@ -75,6 +75,9 @@ SPINDLE_PKG_VERSION=${deb_version} nfpm package --config dist/packaging/nfpm.yam
 # alone. The same bytes for the same commit: owners, order, times and gzip's header are fixed.
 mtime=$(git log -1 --format=%ct 2>/dev/null || echo 0)
 mkdir -p target/bin
+# git-cliff's changelog, from the first release PR on.
+changelog=()
+[[ ! -f CHANGELOG.md ]] || changelog=(CHANGELOG.md)
 archive() { # <release name> <binary> <name in the archive> [more files]
   local name=$1 binary=$2 exe=$3 dir=target/archive/$1
   shift 3
@@ -82,7 +85,7 @@ archive() { # <release name> <binary> <name in the archive> [more files]
   mkdir -p "${dir}"
   install -m 0755 "${binary}" "target/bin/${name}"
   install -m 0755 "${binary}" "${dir}/${exe}"
-  install -m 0644 LICENSE-MIT LICENSE-APACHE README.md "$@" "${dir}/"
+  install -m 0644 LICENSE-MIT LICENSE-APACHE README.md "${changelog[@]}" "$@" "${dir}/"
   local files
   mapfile -t files < <(cd "${dir}" && ls)
   tar --owner=0 --group=0 --numeric-owner --sort=name --mtime="@${mtime}" -C "${dir}" -cf - "${files[@]}" \

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Checks the release files scripts/package.sh built for an architecture without running them, so that it works for
-# one the machine can't run: each archive holds its executable (0755), the license files and the README, and the
-# server's also NOTICE.md, and nothing else; each binary is for that architecture; the glibc ones ask for the loader
-# at the path the images and distributions have it, need only the libraries the image carries (Dockerfile.ci) and no
-# glibc newer than 2.28; the musl server is static and has mimalloc in it; the agent's packages are for that
+# one the machine can't run: each archive holds its executable (0755), the license files, the README and the
+# changelog (once there is one), and the server's also NOTICE.md, and nothing else; each binary is for that architecture; the glibc ones
+# ask for the loader at the path the images and distributions have it, need only the libraries the image carries
+# (Dockerfile.ci) and no glibc newer than 2.28; the musl server is static and has mimalloc in it; the agent's packages are for that
 # architecture.
 #
 #   scripts/check-binaries.sh <x86_64|aarch64> [directory, default out]
@@ -29,13 +29,16 @@ check_machine() {
 interpreter() { readelf -lW "$1" | sed -n 's/.*Requesting program interpreter: \(.*\)]$/\1/p'; }
 needed() { readelf -dW "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p'; }
 
+# The changelog once the repository has one (from the first release PR on).
+changelog=()
+[[ ! -f "$(dirname "$0")/../CHANGELOG.md" ]] || changelog=(CHANGELOG.md)
 work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
 # Unpacks <release name>.tar.gz, checks what it holds and prints the path of its executable.
 unpack() { # <release name> <executable> [more files]
   local archive=${dir}/$1.tar.gz exe=$2 to=${work}/$1
   local expected
-  expected=$(printf '%s\n' "${@:2}" LICENSE-APACHE LICENSE-MIT README.md | sort)
+  expected=$(printf '%s\n' "${@:2}" "${changelog[@]}" LICENSE-APACHE LICENSE-MIT README.md | sort)
   mkdir -p "${to}"
   tar -xzf "${archive}" -C "${to}"
   [[ $(tar -tzf "${archive}" | sort) == "${expected}" ]] \
