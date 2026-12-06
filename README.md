@@ -68,9 +68,9 @@ The screenshots show made-up disks from the test fixtures, with a year of made-u
     needless. A test the disk reports in steps of
     10% shows an estimate between them, marked as one.
   - **Run early** on the Schedule page makes a task due now: it starts in its next hours, once nothing holds it back.
-  - A sleeping disk is never woken just to be read. Whether each hard disk spins is checked every 10 seconds (ATA
-    CHECK POWER MODE, which doesn't wake it or count as I/O), so a disk shows asleep or awake within seconds of it
-    changing, and one that wakes after sleeping through a reading is read then.
+  - A sleeping disk is never woken just to be read. Whether each hard disk spins is checked every 10 seconds by
+    default (ATA CHECK POWER MODE, which doesn't wake it or count as I/O), so a disk shows asleep or awake within
+    seconds of it changing, and one that wakes after sleeping through a reading is read then.
   - The Schedule page lists every planned task: when it last ran, when it is due, and what it waits for.
 - **btrfs scrubs:**
   - Every 90 days by default, or from the page, with progress, errors per device and a history.
@@ -322,7 +322,8 @@ and `0-24` means any time.
 | `http.trusted_proxies` | none (required) | Addresses or CIDRs of the authenticating reverse proxy (`$SPINDLE_TRUSTED_PROXIES`, comma-separated). |
 | `http.user_header` | none | The header the proxy names the user in; requests without it are refused (`$SPINDLE_USER_HEADER`). |
 | `smart.interval` | `30m` | How often an awake disk is read. A sleeping disk isn't woken for it. |
-| `smart.probe` | `5m` | How often a disk not read for `smart.interval` is checked for being awake with smartctl, without waking it: a disk that wakes between readings is read while it is up. A hard disk the agent tells the power state of is checked every 10 seconds instead, without smartctl, and isn't probed while it sleeps. |
+| `smart.probe` | `5m` | How often a disk not read for `smart.interval` is checked for being awake with smartctl, without waking it: a disk that wakes between readings is read while it is up. A hard disk the agent tells the power state of is checked every `smart.power` instead, without smartctl, and isn't probed while it sleeps. |
+| `smart.power` | `10s` | How often the agent is asked whether the hard disks spin (ATA CHECK POWER MODE, an ioctl per disk, which doesn't wake them or count as I/O): how soon a disk shows asleep or awake, and a disk that woke is read. |
 | `smart.wake` | `24h` | A disk asleep through every reading this long is woken to be read, so its values and events don't go stale. `off`: never. |
 | `smart.wake_hours` | `schedule.hours` | The local hours a sleeping disk may be woken in. |
 | `smart.exclude` | `[]` | Kernel names never read (`sdf`). Virtual devices are never read. |

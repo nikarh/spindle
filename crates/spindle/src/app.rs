@@ -19,9 +19,6 @@ use crate::smart::{self, Report, State, TestKind};
 /// How often a disk running a self-test is read, for its progress.
 /// How often a running self-test's progress is read (only that, not the whole report).
 const PROGRESS_POLL: Duration = Duration::from_secs(5);
-/// How often whether the disks spin is asked: one call to the agent, which answers it with an ioctl per hard disk (no
-/// smartctl, nothing the disk counts as activity), so a disk shows asleep or awake within seconds of it changing.
-const POWER_POLL: Duration = Duration::from_secs(10);
 /// How long the agent may be out of reach before a notification says so: longer than it takes to restart.
 const AGENT_GRACE: i64 = 120;
 /// How often whether the agent is reached is checked, for notifications.
@@ -196,7 +193,7 @@ impl App {
     /// smartctl. A disk that spun down is noted asleep; one that woke is noted awake, and read if it is due.
     async fn power_loop(self: Arc<Self>) {
         loop {
-            tokio::time::sleep(POWER_POLL).await;
+            tokio::time::sleep(self.config.smart.power).await;
             // Without an answer (an agent from before the call, or an error) the probes find sleeping disks, as
             // they do without it.
             let states = match self.agent.power_states().await {
@@ -495,7 +492,7 @@ impl App {
         if wake {
             return Some(true);
         }
-        // Asleep, as the agent tells every few seconds: it is read once that finds it awake.
+        // Asleep, as the agent tells every `smart.power`: it is read once that finds it awake.
         if state == "standby" && power {
             return None;
         }

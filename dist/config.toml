@@ -15,8 +15,11 @@
 # How often an awake disk is read. A sleeping disk isn't woken for it.
 # interval = "30m"
 # How often a disk not read for that long is checked for being awake with smartctl (which doesn't wake it), to read it
-# then. Hard disks whose power state the agent tells are checked every 10 seconds without smartctl instead.
+# then. Hard disks whose power state the agent tells are checked every `power` without smartctl instead.
 # probe = "5m"
+# How often the agent is asked whether the hard disks spin (an ioctl per disk, which doesn't wake them): how soon a
+# disk shows asleep or awake.
+# power = "10s"
 # A disk asleep through every reading this long is woken to be read ("off": never), in these local hours
 # (unset: the schedule's hours).
 # wake = "24h"
