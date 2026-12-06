@@ -3,7 +3,7 @@
 # one the machine can't run: each archive holds its executable (0755), the license files and the README, and the
 # server's also NOTICE.md, and nothing else; each binary is for that architecture; the glibc ones ask for the loader
 # at the path the images and distributions have it, need only the libraries the image carries (Dockerfile.ci) and no
-# glibc newer than 2.31; the musl server is static and has mimalloc in it; the agent's packages are for that
+# glibc newer than 2.28; the musl server is static and has mimalloc in it; the agent's packages are for that
 # architecture.
 #
 #   scripts/check-binaries.sh <x86_64|aarch64> [directory, default out]
@@ -14,9 +14,9 @@ case "${arch}" in
   aarch64) machine=AArch64 loader=/lib/ld-linux-aarch64.so.1 deb_arch=arm64 ;;
   *) echo "unknown architecture: ${arch}" >&2 && exit 2 ;;
 esac
-# What Dockerfile.ci copies: a binary linked against glibc 2.31 still has libpthread and libdl apart from libc.
+# What Dockerfile.ci copies: a binary linked against glibc 2.28 still has libpthread and libdl apart from libc.
 libraries=(libc.so.6 libm.so.6 libpthread.so.0 libdl.so.2)
-glibc=2.31
+glibc=2.28
 export LC_ALL=C
 
 fail() {

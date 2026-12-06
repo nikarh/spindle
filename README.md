@@ -135,8 +135,8 @@ varlinkctl call /run/spindle/agent.sock io.spindle.Agent.Inventory '{}'
 
 The agent needs `smartctl` (smartmontools 7.0 or later) and, for scrubs, `btrfs` (btrfs-progs).
 
-The agent is for x86_64 and aarch64 (arm64) Linux with glibc 2.31 or later (Debian 11, Ubuntu 20.04 and newer,
-Arch).
+The agent is for x86_64 and aarch64 (arm64) Linux with glibc 2.28 or later (RHEL/Alma/Rocky 8, Debian 10,
+Ubuntu 18.10 and newer, Arch).
 
 #### Arch Linux
 
@@ -224,7 +224,7 @@ which can be changed with its [environment variables](https://microsoft.github.i
 example `MIMALLOC_PURGE_DELAY=0` hands freed memory back at once). The glibc build uses glibc's allocator.
 
 Both servers are also files of every release, for `x86_64` and `aarch64`: `spindle-<arch>-linux-gnu.tar.gz` (glibc
-2.31 or later) and `spindle-<arch>-linux-musl.tar.gz` (static, with mimalloc), for example
+2.28 or later) and `spindle-<arch>-linux-musl.tar.gz` (static, with mimalloc), for example
 `curl -fL https://github.com/nikarh/spindle/releases/latest/download/spindle-x86_64-linux-musl.tar.gz | tar xz spindle`.
 
 ```yaml

@@ -5,7 +5,7 @@
 - `mise run dev`: the agent on fixtures (fake `smartctl` and `btrfs`, a made-up sysfs in `dev/`, no root and no real
   disks), the server, and the UI on http://localhost:5173.
 - `mise run check`: formatting, lints, tests, cargo-deny, and that generated files are current.
-- `mise run package`: the release archives of the agent (glibc 2.31 or later) and the server (glibc 2.31 or later,
+- `mise run package`: the release archives of the agent (glibc 2.28 or later) and the server (glibc 2.28 or later,
   and static with musl), and the agent's Arch and Debian packages, in `out/` (the bare binaries in `target/bin/`);
   `mise run package aarch64` cross-compiles them for arm64. `scripts/check-binaries.sh <x86_64|aarch64>` checks
   what the archives hold and what the binaries link against, without running them.

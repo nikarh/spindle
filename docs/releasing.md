@@ -7,7 +7,7 @@
    opens a pull request titled `Release vX.Y.Z` with the release notes as its body.
 2. Review and merge it. The **Release** workflow tags the merge commit and creates the GitHub release with the notes.
 3. The **Publish** workflow builds the binaries for x86_64 and aarch64 (cross-compiled; the server with the frontend
-   embedded twice, against glibc 2.31 or later and static with musl, and the agent against glibc 2.31 or later) and
+   embedded twice, against glibc 2.28 or later and static with musl, and the agent against glibc 2.28 or later) and
    the agent's Arch Linux and Debian packages, checks each binary's architecture, loader and libraries
    (`scripts/check-binaries.sh`), installs the amd64 `.deb` on the runner and checks the agent runs, wraps each server
    in a `FROM scratch` image (the glibc one with glibc's loader and libraries from Debian), checks both amd64 images
@@ -30,10 +30,10 @@ newest file. `<arch>` is `x86_64` or `aarch64`, `<debarch>` `amd64` or `arm64`:
 
 | Asset | Contents |
 | --- | --- |
-| `spindle-agent-<arch>-linux-gnu.tar.gz` | The agent (glibc 2.31 or later: Debian 11, Ubuntu 20.04 and newer), with the license files and the README |
+| `spindle-agent-<arch>-linux-gnu.tar.gz` | The agent (glibc 2.28 or later: RHEL/Alma/Rocky 8, Debian 10, Ubuntu 18.10 and newer), with the license files and the README |
 | `spindle-agent-<arch>.pkg.tar.zst` | The agent's Arch Linux package (binary, systemd unit, sysusers and tmpfiles entries) |
 | `spindle-agent_<debarch>.deb` | The agent's Debian package (the same files; it enables and starts the agent) |
-| `spindle-<arch>-linux-gnu.tar.gz` | The server with the UI embedded, linked against glibc 2.31 or later (the plain images hold the same binary), with the license files, the README and `NOTICE.md` (where the compiled-in Backblaze drive statistics come from, and Backblaze's conditions) |
+| `spindle-<arch>-linux-gnu.tar.gz` | The server with the UI embedded, linked against glibc 2.28 or later (the plain images hold the same binary), with the license files, the README and `NOTICE.md` (where the compiled-in Backblaze drive statistics come from, and Backblaze's conditions) |
 | `spindle-<arch>-linux-musl.tar.gz` | The server, a static musl binary with mimalloc as its allocator (the `-musl` images hold the same binary), with the same files |
 | `SHA256SUMS`, `SHA256SUMS.asc` | Checksums of all of the above and their detached GPG signature |
 
