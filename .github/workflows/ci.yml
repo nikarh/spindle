@@ -78,13 +78,14 @@ jobs:
       - name: Build
         run: |
           SPINDLE_VERSION_SUFFIX="-dev.$(git rev-list --count HEAD)+${GITHUB_SHA::7}" mise run package ${{ matrix.arch }}
-      # The architecture, the loader and libraries (those the image has), static musl, without running them.
+      # What the archives hold, the architecture, loader and libraries (those the image has), static musl, without
+      # running them.
       - run: scripts/check-binaries.sh ${{ matrix.arch }}
       - name: The unit is valid
         if: matrix.arch == 'x86_64'
         run: |
           sudo cp dist/spindle-agent.service /etc/systemd/system/
-          sudo install -m 0755 out/spindle-agent-x86_64-linux-gnu /usr/bin/spindle-agent
+          sudo install -m 0755 target/bin/spindle-agent-x86_64-linux-gnu /usr/bin/spindle-agent
           systemd-analyze verify /etc/systemd/system/spindle-agent.service
           sudo rm /etc/systemd/system/spindle-agent.service /usr/bin/spindle-agent
       - run: scripts/check-deb.sh out/spindle-agent_amd64.deb

@@ -167,9 +167,10 @@ sudo apt install ./spindle-agent_amd64.deb
 #### The files of a release
 
 Every [release](https://github.com/nikarh/spindle/releases) has, for `x86_64` and `aarch64` (`<arch>` below), the
-packages, the agent's binary (`spindle-agent-<arch>-linux-gnu`) and the server's two (`spindle-<arch>-linux-gnu`,
-`spindle-<arch>-linux-musl`), and the `latest` pre-release has the newest build of `main`. `SHA256SUMS.asc` signs
-the checksums of the files:
+packages, the agent's binary (`spindle-agent-<arch>-linux-gnu.tar.gz`) and the server's two
+(`spindle-<arch>-linux-gnu.tar.gz`, `spindle-<arch>-linux-musl.tar.gz`), and the `latest` pre-release has the newest
+build of `main`. Each archive holds the executable, the license files and the README (the server's also `NOTICE.md`),
+with no directory around them. `SHA256SUMS.asc` signs the checksums of the files:
 
 ```sh
 base=https://github.com/nikarh/spindle/releases/latest/download
@@ -184,8 +185,16 @@ source in `out/`.
 
 #### Elsewhere
 
-Install the binary (`spindle-agent-x86_64-linux-gnu`, or `spindle-agent-aarch64-linux-gnu`) as
-`/usr/bin/spindle-agent`, then install the files from `dist/`:
+Install the binary from `spindle-agent-x86_64-linux-gnu.tar.gz` (or `spindle-agent-aarch64-linux-gnu.tar.gz`) as
+`/usr/bin/spindle-agent`:
+
+```sh
+curl -fL https://github.com/nikarh/spindle/releases/latest/download/spindle-agent-x86_64-linux-gnu.tar.gz \
+  | tar xz spindle-agent
+sudo install -m 0755 spindle-agent /usr/bin/spindle-agent
+```
+
+Then install the files from `dist/`:
 
 | From | To |
 |---|---|
@@ -214,8 +223,9 @@ and keeps the memory the server frees; the server and SQLite both allocate with 
 which can be changed with its [environment variables](https://microsoft.github.io/mimalloc/environment.html) (for
 example `MIMALLOC_PURGE_DELAY=0` hands freed memory back at once). The glibc build uses glibc's allocator.
 
-Both servers are also files of every release, for `x86_64` and `aarch64`: `spindle-<arch>-linux-gnu` (glibc 2.31 or
-later) and `spindle-<arch>-linux-musl` (static, with mimalloc).
+Both servers are also files of every release, for `x86_64` and `aarch64`: `spindle-<arch>-linux-gnu.tar.gz` (glibc
+2.31 or later) and `spindle-<arch>-linux-musl.tar.gz` (static, with mimalloc), for example
+`curl -fL https://github.com/nikarh/spindle/releases/latest/download/spindle-x86_64-linux-musl.tar.gz | tar xz spindle`.
 
 ```yaml
 services:

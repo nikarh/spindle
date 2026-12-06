@@ -30,12 +30,11 @@ newest file. `<arch>` is `x86_64` or `aarch64`, `<debarch>` `amd64` or `arm64`:
 
 | Asset | Contents |
 | --- | --- |
-| `spindle-agent-<arch>-linux-gnu` | The agent (glibc 2.31 or later: Debian 11, Ubuntu 20.04 and newer) |
+| `spindle-agent-<arch>-linux-gnu.tar.gz` | The agent (glibc 2.31 or later: Debian 11, Ubuntu 20.04 and newer), with the license files and the README |
 | `spindle-agent-<arch>.pkg.tar.zst` | The agent's Arch Linux package (binary, systemd unit, sysusers and tmpfiles entries) |
 | `spindle-agent_<debarch>.deb` | The agent's Debian package (the same files; it enables and starts the agent) |
-| `spindle-<arch>-linux-gnu` | The server with the UI embedded, linked against glibc 2.31 or later (the plain images hold the same binary) |
-| `spindle-<arch>-linux-musl` | The server, a static musl binary with mimalloc as its allocator (the `-musl` images hold the same binary) |
-| `NOTICE.md` | Where the server's compiled-in Backblaze drive statistics come from, and Backblaze's conditions |
+| `spindle-<arch>-linux-gnu.tar.gz` | The server with the UI embedded, linked against glibc 2.31 or later (the plain images hold the same binary), with the license files, the README and `NOTICE.md` (where the compiled-in Backblaze drive statistics come from, and Backblaze's conditions) |
+| `spindle-<arch>-linux-musl.tar.gz` | The server, a static musl binary with mimalloc as its allocator (the `-musl` images hold the same binary), with the same files |
 | `SHA256SUMS`, `SHA256SUMS.asc` | Checksums of all of the above and their detached GPG signature |
 
 Builds of `main` are packaged with the number of commits up to them, so each is newer than the one before:

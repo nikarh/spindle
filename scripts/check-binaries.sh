@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Checks the binaries and packages scripts/package.sh built for an architecture without running them, so that it works
-# for one the machine can't run: each binary is for that architecture; the glibc ones ask for the loader at the path
-# the images and distributions have it, need only the libraries the image carries (Dockerfile.ci) and no glibc newer
-# than 2.31; the musl server is static and has mimalloc in it; the agent's packages are for that architecture.
+# Checks the release files scripts/package.sh built for an architecture without running them, so that it works for
+# one the machine can't run: each archive holds its executable (0755), the license files and the README, and the
+# server's also NOTICE.md, and nothing else; each binary is for that architecture; the glibc ones ask for the loader
+# at the path the images and distributions have it, need only the libraries the image carries (Dockerfile.ci) and no
+# glibc newer than 2.31; the musl server is static and has mimalloc in it; the agent's packages are for that
+# architecture.
 #
 #   scripts/check-binaries.sh <x86_64|aarch64> [directory, default out]
 set -euo pipefail
@@ -27,7 +29,25 @@ check_machine() {
 interpreter() { readelf -lW "$1" | sed -n 's/.*Requesting program interpreter: \(.*\)]$/\1/p'; }
 needed() { readelf -dW "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p'; }
 
-for binary in "${dir}/spindle-agent-${arch}-linux-gnu" "${dir}/spindle-${arch}-linux-gnu"; do
+work=$(mktemp -d)
+trap 'rm -rf "${work}"' EXIT
+# Unpacks <release name>.tar.gz, checks what it holds and prints the path of its executable.
+unpack() { # <release name> <executable> [more files]
+  local archive=${dir}/$1.tar.gz exe=$2 to=${work}/$1
+  local expected
+  expected=$(printf '%s\n' "${@:2}" LICENSE-APACHE LICENSE-MIT README.md | sort)
+  mkdir -p "${to}"
+  tar -xzf "${archive}" -C "${to}"
+  [[ $(tar -tzf "${archive}" | sort) == "${expected}" ]] \
+    || fail "${archive}" "doesn't hold exactly ${expected//$'\n'/ }"
+  [[ $(stat -c %a "${to}/${exe}") == 755 ]] || fail "${archive}" "${exe} isn't mode 0755"
+  echo "${to}/${exe}"
+}
+
+agent=$(unpack "spindle-agent-${arch}-linux-gnu" spindle-agent)
+server_gnu=$(unpack "spindle-${arch}-linux-gnu" spindle NOTICE.md)
+musl=$(unpack "spindle-${arch}-linux-musl" spindle NOTICE.md)
+for binary in "${agent}" "${server_gnu}"; do
   check_machine "${binary}"
   [[ $(interpreter "${binary}") == "${loader}" ]] || fail "${binary}" "its loader isn't ${loader}"
   mapfile -t libs < <(needed "${binary}")
@@ -40,15 +60,14 @@ for binary in "${dir}/spindle-agent-${arch}-linux-gnu" "${dir}/spindle-${arch}-l
   newest=$(readelf -VW "${binary}" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
   [[ $(printf '%s\n' "${newest}" "${glibc}" | sort -V | tail -n 1) == "${glibc}" ]] \
     || fail "${binary}" "needs glibc ${newest}, newer than ${glibc}"
-  echo "${binary}: ${arch}, ${loader}, ${libs[*]}, glibc ${newest}"
+  echo "${binary#"${work}"/}: ${arch}, ${loader}, ${libs[*]}, glibc ${newest}"
 done
 
-musl=${dir}/spindle-${arch}-linux-musl
 check_machine "${musl}"
 [[ -z $(interpreter "${musl}") && -z $(needed "${musl}") ]] || fail "${musl}" "not static"
 # Its symbols are stripped; mimalloc's messages show it is linked in.
 grep -qaF 'mimalloc: warning' "${musl}" || fail "${musl}" "mimalloc isn't linked in"
-echo "${musl}: ${arch}, static, with mimalloc"
+echo "${musl#"${work}"/}: ${arch}, static, with mimalloc"
 
 deb=${dir}/spindle-agent_${deb_arch}.deb
 [[ $(ar p "${deb}" control.tar.gz | tar -xzO ./control | sed -n 's/^Architecture: //p') == "${deb_arch}" ]] \

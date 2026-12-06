@@ -79,10 +79,11 @@ jobs:
           # cross-compiled.
           mise run package x86_64
           mise run package aarch64
-          out/spindle-x86_64-linux-gnu --version
-          out/spindle-x86_64-linux-musl --version
-          out/spindle-agent-x86_64-linux-gnu --version
-          # The architecture, the loader and libraries (those the image has), static musl: aarch64 can't run here.
+          target/bin/spindle-x86_64-linux-gnu --version
+          target/bin/spindle-x86_64-linux-musl --version
+          target/bin/spindle-agent-x86_64-linux-gnu --version
+          # What the archives hold, the architecture, loader and libraries (those the image has), static musl: aarch64
+          # can't run here.
           scripts/check-binaries.sh x86_64
           scripts/check-binaries.sh aarch64
 
@@ -90,7 +91,7 @@ jobs:
             for variant in gnu musl; do
               root=ci-rootfs/${platform%:*}-$variant
               mkdir -p "$root"
-              install -m 755 "out/spindle-${platform#*:}-linux-$variant" "$root/spindle"
+              install -m 755 "target/bin/spindle-${platform#*:}-linux-$variant" "$root/spindle"
               # A new named volume copies this mode, so any uid can create the database.
               mkdir -m 1777 "$root/data"
             done
@@ -98,7 +99,7 @@ jobs:
       - name: The agent's unit is valid
         run: |
           sudo cp dist/spindle-agent.service /etc/systemd/system/
-          sudo install -m 0755 out/spindle-agent-x86_64-linux-gnu /usr/bin/spindle-agent
+          sudo install -m 0755 target/bin/spindle-agent-x86_64-linux-gnu /usr/bin/spindle-agent
           systemd-analyze verify /etc/systemd/system/spindle-agent.service
           sudo rm /etc/systemd/system/spindle-agent.service /usr/bin/spindle-agent
       - run: scripts/check-deb.sh out/spindle-agent_amd64.deb
@@ -133,7 +134,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version=$(out/spindle-x86_64-linux-gnu --version | cut -d' ' -f2)
+          version=$(target/bin/spindle-x86_64-linux-gnu --version | cut -d' ' -f2)
           if [[ $TAG == latest ]]; then
             tags=(main "sha-$(git rev-parse HEAD)")
             # The build's version too, with - for + (which tags can't have): 0.1.0-dev.205-abc1234. Not when run by

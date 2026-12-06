@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Release binaries of the agent and the server (with the frontend embedded), and the agent's Arch Linux and Debian
-# packages, in out/. The agent runs on the host, which has glibc: linked against it, the binary is smaller and gets
-# glibc's allocator. It needs glibc 2.31 or later (Debian 11, Ubuntu 20.04). The server is built twice, and both are
-# release files: linked against glibc (the same floor) for the default image, which carries glibc's loader and
-# libraries, and static (musl) for the -musl image. The musl build has mimalloc in place of musl's allocator, which
-# is slow and keeps the memory the server frees.
+# Release archives of the agent and the server (with the frontend embedded), and the agent's Arch Linux and Debian
+# packages, in out/; the bare binaries in target/bin/ (for the images and checks, not release files). The agent runs
+# on the host, which has glibc: linked against it, the binary is smaller and gets glibc's allocator. It needs glibc
+# 2.31 or later (Debian 11, Ubuntu 20.04). The server is built twice, and both are release files: linked against
+# glibc (the same floor) for the default image, which carries glibc's loader and libraries, and static (musl) for the
+# -musl image. The musl build has mimalloc in place of musl's allocator, which is slow and keeps the memory the server
+# frees.
 #
 #   scripts/package.sh [x86_64|aarch64]
 #
@@ -69,11 +70,31 @@ SPINDLE_PKG_VERSION=${arch_version} nfpm package --config dist/packaging/nfpm.ya
   --packager archlinux --target "out/spindle-agent-${arch}.pkg.tar.zst"
 SPINDLE_PKG_VERSION=${deb_version} nfpm package --config dist/packaging/nfpm.yaml \
   --packager deb --target "out/spindle-agent_${goarch}.deb"
-cp "${agent}" "out/spindle-agent-${arch}-linux-gnu"
-cp "${server_gnu}" "out/spindle-${arch}-linux-gnu"
-cp "${server}" "out/spindle-${arch}-linux-musl"
-# Where the server's compiled-in Backblaze data comes from, and Backblaze's conditions: shipped next to the binaries
-# (not in the image).
-cp crates/spindle-drive-stats/data/NOTICE.md out/NOTICE.md
+
+# Each executable is released as a flat archive (no directory): `curl -L <url> | tar xz spindle` takes the binary
+# alone. The same bytes for the same commit: owners, order, times and gzip's header are fixed.
+mtime=$(git log -1 --format=%ct 2>/dev/null || echo 0)
+mkdir -p target/bin
+archive() { # <release name> <binary> <name in the archive> [more files]
+  local name=$1 binary=$2 exe=$3 dir=target/archive/$1
+  shift 3
+  rm -rf "${dir}"
+  mkdir -p "${dir}"
+  install -m 0755 "${binary}" "target/bin/${name}"
+  install -m 0755 "${binary}" "${dir}/${exe}"
+  install -m 0644 LICENSE-MIT LICENSE-APACHE README.md "$@" "${dir}/"
+  local files
+  mapfile -t files < <(cd "${dir}" && ls)
+  tar --owner=0 --group=0 --numeric-owner --sort=name --mtime="@${mtime}" -C "${dir}" -cf - "${files[@]}" \
+    | gzip -9n > "out/${name}.tar.gz"
+}
+archive "spindle-agent-${arch}-linux-gnu" "${agent}" spindle-agent
+# Where the server's compiled-in Backblaze data comes from, and Backblaze's conditions: in the server's archives (not
+# in the images).
+notice=crates/spindle-drive-stats/data/NOTICE.md
+archive "spindle-${arch}-linux-gnu" "${server_gnu}" spindle "${notice}"
+archive "spindle-${arch}-linux-musl" "${server}" spindle "${notice}"
 echo "out/spindle-agent-${arch}.pkg.tar.zst (${arch_version}), out/spindle-agent_${goarch}.deb (${deb_version}),"
-echo "out/spindle-agent-${arch}-linux-gnu, out/spindle-${arch}-linux-gnu, out/spindle-${arch}-linux-musl, out/NOTICE.md"
+echo "out/spindle-agent-${arch}-linux-gnu.tar.gz, out/spindle-${arch}-linux-gnu.tar.gz,"
+echo "out/spindle-${arch}-linux-musl.tar.gz"
+echo "(the binaries alone: target/bin/)"
