@@ -25,7 +25,7 @@ jiff = { version = "1.1.0", features = ["tzdb-bundle-always"] }
 libc = "0.2.191"
 pico-args = "0.5.0"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 spindle-drive-stats = { version = "0.1.0", path = "../spindle-drive-stats" }
 spindle-varlink = { version = "0.1.0", path = "../spindle-varlink" }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate"] }
