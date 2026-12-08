@@ -30,7 +30,8 @@ import {
 } from '../components/ui'
 import { attributeNote } from '../lib/backblaze'
 import { bytes, count, date, dateTime, hours, percent, progress, relative } from '../lib/format'
-import { filesystemHref } from '../lib/router'
+import { usePageHeader } from '../lib/back'
+import { filesystemHref, href } from '../lib/router'
 import { useNow } from '../lib/useNow'
 import { taskLabel } from '../lib/tasks'
 import { capitalize, jobProgress, overlap } from '../lib/jobs'
@@ -523,6 +524,8 @@ export function Disk({ id }: { id: number }) {
   const now = useNow(60_000)
   const [picked, setPicked] = useState<string | null>(null)
   const chartRef = useRef<HTMLDivElement>(null)
+  // On a phone the top bar has the disk's name and the way back.
+  usePageHeader(device.data?.device.name ?? 'Disk', href('overview'))
   if (device.error) return <Failed error={device.error} />
   if (device.data === undefined) return <Loading />
   const detail = device.data

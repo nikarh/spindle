@@ -23,7 +23,8 @@ import {
   type Tone,
 } from '../components/ui'
 import { bytes, count, dateTime, relative } from '../lib/format'
-import { diskHref } from '../lib/router'
+import { usePageHeader } from '../lib/back'
+import { diskHref, href } from '../lib/router'
 import { useNow } from '../lib/useNow'
 import { plannedWhen, scrubRead } from '../lib/tasks'
 import { ScrubButton } from './common'
@@ -142,6 +143,12 @@ export function Filesystem({ id }: { id: number }) {
   const detail = useFilesystem(id)
   const overview = useOverview()
   const now = useNow(15_000)
+  // On a phone the top bar has the filesystem's name and the way back.
+  const named = detail.data?.filesystem
+  usePageHeader(
+    named === undefined ? 'Filesystem' : named.label || named.mountpoint || 'Unlabelled',
+    href('overview'),
+  )
   if (detail.error) return <Failed error={detail.error} />
   if (detail.data === undefined) return <Loading />
   const { filesystem: fs, scrubs, schedule } = detail.data

@@ -134,6 +134,13 @@ a.card:hover {
   font-size: 13.5px;
 }
 
+/* On a phone the top bar has the page's name (see usePageHeader): the page goes on with what's under it. */
+@media (max-width: 47.99em) {
+  .headTitle h1 {
+    display: none;
+  }
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
