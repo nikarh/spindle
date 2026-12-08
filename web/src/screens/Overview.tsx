@@ -95,8 +95,10 @@ function ComingUp({
   now: number
   names: Map<number, string>
 }) {
+  // What runs or is paused is under Running now, above.
   const next = planned
-    .toSorted((a, b) => Number(b.running) - Number(a.running) || a.next - b.next)
+    .filter((p) => !p.running && !p.paused)
+    .toSorted((a, b) => a.next - b.next)
     .slice(0, 6)
   if (next.length === 0) return <Empty>Nothing is scheduled.</Empty>
   const key = (p: Planned) => `${p.task}-${String(p.deviceId)}-${String(p.filesystemId)}`
@@ -131,9 +133,7 @@ function ComingUpList({
           <span className="mono">
             {p.deviceId === null ? p.subject : (names.get(p.deviceId) ?? p.subject)}
           </span>
-          <span className={classes.planWhen} data-running={p.running || undefined}>
-            {plannedWhen(p, now)}
-          </span>
+          <span className={classes.planWhen}>{plannedWhen(p, now)}</span>
         </li>
       ))}
     </ul>
