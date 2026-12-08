@@ -36,7 +36,7 @@ function outcomeWord(run: LastRun): string {
 
 /** How a task's latest run went: an icon and a word, never color alone; what it said behind a tap. */
 function LastRunCell({ run, now }: { run: LastRun | null; now: number }) {
-  if (run === null) return <span className={classes.dim}>never</span>
+  if (run === null) return <span className={classes.outcomeWhen}>never</span>
   const { icon: Icon } = OUTCOMES[run.outcome]
   const at = run.outcome === 'running' ? run.at : (run.finishedAt ?? run.at)
   const content = (
@@ -54,6 +54,28 @@ function LastRunCell({ run, now }: { run: LastRun | null; now: number }) {
       </p>
       <p className="mono">{run.message}</p>
     </Info>
+  )
+}
+
+/** When a planned task runs, short, on the row's line; why it waits, how far a paused one got and its note on quieter
+ * lines under it. */
+function NextCell({ p, now }: { p: Planned; now: number }) {
+  const { when, why, done } = plannedShort(p, now)
+  let main = when
+  if (p.running) main = plannedWhen(p, now)
+  else if (why !== null) main = 'due'
+  return (
+    <>
+      <span className={p.running ? classes.rose : undefined}>{main}</span>
+      {why !== null && (
+        <div className={classes.cellLine}>
+          Waits: {why.charAt(0).toLowerCase()}
+          {why.slice(1)}
+        </div>
+      )}
+      {done !== null && <div className={classes.cellLine}>{done}</div>}
+      {p.note !== null && <div className={classes.cellLine}>{p.note}</div>}
+    </>
   )
 }
 
@@ -274,6 +296,7 @@ export function Schedule() {
               <th>Next</th>
               <th>Every</th>
               <th>Hours</th>
+              <th aria-label="Actions" />
             </tr>
           </thead>
           <tbody>
@@ -300,15 +323,14 @@ export function Schedule() {
                   <td>
                     <LastRunCell run={p.lastRun} now={now} />
                   </td>
-                  <td className={p.running ? classes.rose : undefined} data-wrap>
-                    {plannedWhen(p, now)}
-                    {p.note !== null && <div className={classes.dim}>{p.note}</div>}
-                    <div>
-                      <RunEarly p={p} now={now} />
-                    </div>
+                  <td data-wrap>
+                    <NextCell p={p} now={now} />
                   </td>
                   <td>{p.every === null ? 'off' : span(p.every)}</td>
                   <td>{hoursWindow(p.hours)}</td>
+                  <td className={classes.actionCell}>
+                    <RunEarly p={p} now={now} />
+                  </td>
                 </tr>
               )
             })}

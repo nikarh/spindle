@@ -484,6 +484,21 @@ tr[data-failed] td:first-child {
 }
 
 /* A task asked to run early: says so, with a way to take it back. */
+/* A quieter line under a table cell's value: why it waits, how far it got, a note. */
+.cellLine {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+/* A row's action, on the right, its button level with the row's first line (over the table's cell padding). */
+tr td.actionCell {
+  width: 1%;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  text-align: right;
+}
+
 .early {
   display: inline-flex;
   align-items: center;
