@@ -442,8 +442,7 @@ function Actions({ detail }: { detail: DeviceDetail }) {
         {d.test === null && pass !== undefined && (
           <Button
             size="xs"
-            variant="light"
-            color="oxide"
+            variant="default"
             leftSection={<IconPlayerPlay size={14} />}
             disabled={!present || blocked !== null}
             title={

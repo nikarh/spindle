@@ -22,8 +22,7 @@ export function ScrubButton({ fs, size = 'xs' }: { fs: FilesystemSummary; size?:
   const cancelButton = (
     <ConfirmButton
       size={size}
-      variant="subtle"
-      color="gray"
+      variant="default"
       leftSection={<IconPlayerStop size={14} />}
       loading={cancel.isPending}
       label="Cancel"
@@ -70,8 +69,7 @@ export function ScrubButton({ fs, size = 'xs' }: { fs: FilesystemSummary; size?:
         <Group gap={4} wrap="nowrap">
           <Button
             size={size}
-            variant="light"
-            color="oxide"
+            variant="default"
             leftSection={<IconPlayerPlay size={14} />}
             loading={resume.isPending}
             disabled={!fs.present || fs.mountpoint === '' || blocked !== null}
@@ -91,8 +89,7 @@ export function ScrubButton({ fs, size = 'xs' }: { fs: FilesystemSummary; size?:
     <div className={classes.buttonStack}>
       <Button
         size={size}
-        variant="light"
-        color="oxide"
+        variant="default"
         leftSection={<IconPlayerPlay size={14} />}
         loading={start.isPending}
         disabled={!fs.present || fs.mountpoint === '' || blocked !== null}
