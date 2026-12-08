@@ -335,6 +335,15 @@ export type Event = { id: number, ts: number, deviceId: number | null, filesyste
  */
 kind: string, level: Level, message: string, key: string | null, oldValue: number | null, newValue: number | null, imported: boolean, };
 
+/**
+ * A page of events, newest first.
+ */
+export type EventsPage = { events: Array<Event>, 
+/**
+ * Where the next (older) page starts, for `cursor`; `null` when this page is the last.
+ */
+nextCursor: string | null, };
+
 export type FilesystemDetail = { filesystem: FilesystemSummary, 
 /**
  * Newest first.

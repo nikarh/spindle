@@ -4,7 +4,7 @@
 // it. Subscriptions are re-established after a reconnect.
 
 import { diagnose, type Problem } from './diagnose'
-import type { DeviceDetail, Event, FilesystemDetail, Overview, Series } from './generated/api'
+import type { DeviceDetail, EventsPage, FilesystemDetail, Overview, Series } from './generated/api'
 import type { Call, ErrorCode, ServerMessage } from './generated/rpc'
 
 type Method = Call['method']
@@ -28,7 +28,7 @@ interface Results {
   'scrub.resume': null
   'scrub.cancel': null
   'schedule.runEarly': null
-  'events.list': Event[]
+  'events.list': EventsPage
   unsubscribe: null
 }
 

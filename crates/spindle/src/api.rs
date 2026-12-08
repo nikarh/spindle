@@ -198,13 +198,69 @@ pub struct EventsParams {
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub filesystem_id: Option<i64>,
-    /// Only events older than this one (by id), for the next page.
+    /// Where the page starts: the `nextCursor` of the page before it. Without it, the newest events.
     #[serde(default)]
-    #[cfg_attr(test, ts(optional))]
-    pub before: Option<i64>,
+    #[cfg_attr(test, ts(optional, type = "string"))]
+    pub cursor: Option<Cursor>,
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub limit: Option<i64>,
+}
+
+/// A page of events, newest first.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "api.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct EventsPage {
+    pub events: Vec<Event>,
+    /// Where the next (older) page starts, for `cursor`; `null` when this page is the last.
+    #[cfg_attr(test, ts(type = "string | null"))]
+    pub next_cursor: Option<Cursor>,
+}
+
+/// A place in the list of events, which is ordered by time and then by id, both descending: the last event of a page,
+/// after which the next page starts. Many events can share a time, so the id makes it exact: no event is left out or
+/// shown twice from one page to the next. Written `<ts>-<id>`; a client only hands back what it was given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cursor {
+    pub ts: i64,
+    pub id: i64,
+}
+
+impl std::fmt::Display for Cursor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}-{}", self.ts, self.id)
+    }
+}
+
+impl std::str::FromStr for Cursor {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let (ts, id) = s.split_once('-').ok_or(())?;
+        let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        if !digits(ts) || !digits(id) {
+            return Err(());
+        }
+        Ok(Self {
+            ts: ts.parse().map_err(|_| ())?,
+            id: id.parse().map_err(|_| ())?,
+        })
+    }
+}
+
+impl Serialize for Cursor {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for Cursor {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        s.parse()
+            .map_err(|()| serde::de::Error::custom("not a cursor of the list of events"))
+    }
 }
 
 /// The start page: every disk and filesystem, and what is planned.
