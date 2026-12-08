@@ -9,7 +9,6 @@ import { jobProgress } from '../lib/jobs'
 import { diskHref, filesystemHref, href } from '../lib/router'
 import { useNow } from '../lib/useNow'
 import { plannedWhen, scrubLine, taskLabel } from '../lib/tasks'
-import { ScrubButton } from './common'
 import { RunningNow } from './Running'
 import { PlannedRow } from './Schedule'
 import { cx } from '../lib/cx'
@@ -66,12 +65,12 @@ function DiskCard({ disk, job, now }: { disk: DeviceSummary; job: Job | undefine
 function FilesystemCard({ fs, now }: { fs: FilesystemSummary; now: number }) {
   const running = fs.scrub?.status === 'running'
   return (
-    <div className={classes.card}>
+    <a className={cx(classes.card, 'plain')} href={filesystemHref(fs.id)}>
       <div className={classes.cardTop}>
-        <a className={cx(classes.cardTitle, 'plain')} href={filesystemHref(fs.id)}>
+        <div className={classes.cardTitle}>
           <span>{fs.label || fs.fsid.slice(0, 8)}</span>
           <span className={cx(classes.cardSub, 'mono')}>{fs.mountpoint || 'not mounted'}</span>
-        </a>
+        </div>
         <LevelBadge level={fs.level} />
       </div>
       <div className={classes.cardFacts}>
@@ -83,10 +82,7 @@ function FilesystemCard({ fs, now }: { fs: FilesystemSummary; now: number }) {
         fs.scrub !== null && <div className={classes.cardFacts}>{scrubLine(fs, now)}</div>
       )}
       <Findings findings={fs.findings.filter((f) => f.level !== 'ok').slice(0, 3)} compact />
-      <div className={classes.cardActions}>
-        <ScrubButton fs={fs} />
-      </div>
-    </div>
+    </a>
   )
 }
 
