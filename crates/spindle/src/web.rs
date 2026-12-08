@@ -155,13 +155,49 @@ pub async fn serve(uri: Uri, headers: HeaderMap) -> Response {
     if path.starts_with("assets/") || path.starts_with("api/") {
         return StatusCode::NOT_FOUND.into_response();
     }
+    if !path.is_empty() {
+        // The app routes in the fragment, so a deeper path is a stale or mistyped link. Its page would look for the
+        // files relative to that path and get this page instead: send the browser to the app's root. Relative, so
+        // that it lands on the root under a path prefix too (the fragment stays).
+        return (
+            StatusCode::FOUND,
+            [(header::LOCATION, root_from(uri.path()))],
+        )
+            .into_response();
+    }
     let index = find("index.html").unwrap_or(&PLACEHOLDER_ASSET);
     respond(index, "no-cache", &headers)
+}
+
+/// The app's root relative to `path`: a `../` for each directory `path` is below it, `./` when none.
+fn root_from(path: &str) -> String {
+    match path.matches('/').count().saturating_sub(1) {
+        0 => "./".to_owned(),
+        depth => "../".repeat(depth),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn root_from_a_deeper_path() {
+        assert_eq!(root_from("/stale"), "./");
+        assert_eq!(root_from("/web/dashboard"), "../");
+        assert_eq!(root_from("/web/dashboard/"), "../../");
+    }
+
+    #[tokio::test]
+    async fn redirects_a_deeper_path_to_the_root() {
+        let response = serve(Uri::from_static("/web/dashboard/"), HeaderMap::new()).await;
+        assert_eq!(response.status(), StatusCode::FOUND);
+        assert_eq!(response.headers()[header::LOCATION], "../../");
+        let response = serve(Uri::from_static("/"), HeaderMap::new()).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let response = serve(Uri::from_static("/assets/missing.js"), HeaderMap::new()).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
 
     #[test]
     fn content_types() {
