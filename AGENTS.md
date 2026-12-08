@@ -80,6 +80,8 @@ and the Vite dev server in front of it. Self-tests take a minute (short), 90 sec
 (long) there, scrubs two minutes. Nothing touches real disks.
 `node scripts/rpc.mjs <method> [params JSON]` calls the server's RPC; `varlinkctl call dev/agent.sock ...` the
 agent.
+`mise run dev:remote <url>` runs only the Vite dev server, its API proxied to a Spindle running elsewhere (see
+`scripts/dev-remote.sh`): changes to the UI on real data, but what it does is done there.
 
 ## Releasing
 
