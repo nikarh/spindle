@@ -441,6 +441,9 @@ and it shows as missing until it is found. Forget a disk that is gone from its p
 
 - `mise run dev`: the agent on fixtures (fake `smartctl` and `btrfs`, a made-up sysfs in `dev/`, no root and no real
   disks), the server, and the UI on http://localhost:5173.
+- `mise run dev:remote <url>`: the UI alone on http://localhost:5173, on a Spindle running elsewhere (its own disks,
+  for real: what the UI does is done there). Behind a proxy that signs people in, put a signed-in browser's session
+  cookie (`name=value`) in `SPINDLE_UI_COOKIE` or `dev/remote-cookie`.
 - `mise run check`: formatting, lints, tests, cargo-deny, and that generated files are current.
 - `mise run package`: the binaries and the agent's Arch and Debian packages, in `out/`.
 - `mise run docker`: the server's image.

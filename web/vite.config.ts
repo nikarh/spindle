@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib'
-import { defineConfig, type Plugin } from 'vite'
+import type { ClientRequest } from 'node:http'
+import { defineConfig, type Plugin, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react'
 
 /** Writes a brotli (`.br`) and a gzip (`.gz`) copy next to each text file of the build, for the server
@@ -38,8 +39,28 @@ function precompress(): Plugin {
   }
 }
 
-// In development the server listens on 127.0.0.1:7390 (dev/config.toml: http.listen).
+// In development the server listens on 127.0.0.1:7390 (dev/config.toml: http.listen). `mise run dev:remote` sets
+// SPINDLE_UI to a running Spindle instead (behind its proxy), and SPINDLE_UI_COOKIE to what that proxy wants to see
+// for a signed-in browser (a session cookie, `name=value`), so that this UI is tried on real disks.
 const backend = process.env.SPINDLE_UI ?? 'http://127.0.0.1:7390'
+const cookie = process.env.SPINDLE_UI_COOKIE ?? ''
+const remote = process.env.SPINDLE_UI !== undefined
+
+/** The proxy to a Spindle elsewhere: it is asked for by its own name, from its own origin (it only takes a
+ * WebSocket from a page of its own), with the session cookie. */
+const remoteProxy: ProxyOptions = {
+  target: backend,
+  ws: true,
+  changeOrigin: true,
+  configure: (proxy) => {
+    const sign = (req: ClientRequest) => {
+      req.setHeader('origin', new URL(backend).origin)
+      if (cookie !== '') req.setHeader('cookie', cookie)
+    }
+    proxy.on('proxyReq', sign)
+    proxy.on('proxyReqWs', sign)
+  },
+}
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -57,7 +78,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 2500,
   },
   server: {
-    // Spindle checks that a WebSocket's Origin matches its Host, so the Host isn't rewritten.
-    proxy: { '/api': { target: backend, ws: true } },
+    // Spindle checks that a WebSocket's Origin matches its Host, so the Host isn't rewritten for the local server.
+    proxy: { '/api': remote ? remoteProxy : { target: backend, ws: true } },
   },
 })
