@@ -95,7 +95,7 @@ function RunEarly({ p, now }: { p: Planned; now: number }) {
       Asked to run early
       <Button
         size="compact-xs"
-        variant="subtle"
+        variant="default"
         loading={ask.isPending}
         onClick={() => {
           set(false)
@@ -107,7 +107,7 @@ function RunEarly({ p, now }: { p: Planned; now: number }) {
   ) : (
     <Button
       size="compact-xs"
-      variant="subtle"
+      variant="default"
       leftSection={<IconPlayerTrackNext size={13} />}
       title="Makes it due now: it starts in its next hours, once nothing holds it back"
       loading={ask.isPending}

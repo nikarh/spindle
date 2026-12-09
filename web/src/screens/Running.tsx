@@ -57,8 +57,7 @@ function ScrubActions({ job, blocked }: { job: Job; blocked: string | null }) {
       {paused ? (
         <Button
           size="sm"
-          variant="light"
-          color="oxide"
+          variant="default"
           leftSection={<IconPlayerPlay size={16} />}
           loading={resume.isPending}
           disabled={blocked !== null}
@@ -113,8 +112,7 @@ function PassActions({ job, blocked }: { job: Job; blocked: string | null }) {
   return (
     <Button
       size="sm"
-      variant="light"
-      color="oxide"
+      variant="default"
       leftSection={<IconPlayerPlay size={16} />}
       loading={resume.isPending}
       disabled={blocked !== null}
