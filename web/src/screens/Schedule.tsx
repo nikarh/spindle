@@ -18,7 +18,6 @@ import { dateTime, hoursWindow, relative, span } from '../lib/format'
 import { diskHref, filesystemHref } from '../lib/router'
 import { useNow } from '../lib/useNow'
 import { plannedShort, plannedWhen, taskLabel } from '../lib/tasks'
-import { RunningNow } from './Running'
 import classes from './screens.module.css'
 
 const OUTCOMES = {
@@ -218,7 +217,7 @@ export function Schedule() {
   const now = useNow(30_000)
   if (overview.error) return <Failed error={overview.error} />
   if (overview.data === undefined) return <Loading />
-  const { schedule, settings, devices, jobs } = overview.data
+  const { schedule, settings, devices } = overview.data
   const names = new Map(devices.map((d) => [d.id, d.name]))
   const every = (s: number | null) => (s === null ? 'never' : `every ${span(s)}`)
   const planned = schedule.toSorted(
@@ -230,7 +229,6 @@ export function Schedule() {
   const failed = failures(planned, names)
   return (
     <>
-      <RunningNow jobs={jobs} now={now} />
       {failed.length > 0 && (
         <Section title="Last run failed">
           <div className="panel">

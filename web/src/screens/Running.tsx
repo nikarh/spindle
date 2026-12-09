@@ -1,4 +1,5 @@
-// What runs now, with what stops it: the first thing on the overview and the schedule while anything runs.
+// What runs now, with what stops it: the first thing on the overview while anything runs. The schedule only says
+// which of its tasks runs, and how far it got.
 
 import { Button, Progress } from '@mantine/core'
 import {
