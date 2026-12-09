@@ -282,6 +282,20 @@ table .attrRating {
   font-size: 11.5px;
 }
 
+/* Under a list of events while there are older ones: where they load. */
+.more {
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+}
+
+/* The events grid's first column: the level's icon, in the middle of the row. */
+.eventLevel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .prose {
   font-size: 13.5px;
   color: var(--ink-dim);

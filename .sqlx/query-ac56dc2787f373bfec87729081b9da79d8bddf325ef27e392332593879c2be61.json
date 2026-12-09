@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", ts, device_id, filesystem_id, kind, level, message, key, old_value, new_value, imported\n           FROM events\n           WHERE (?1 IS NULL OR device_id = ?1) AND (?2 IS NULL OR filesystem_id = ?2) AND (?3 IS NULL OR id < ?3)\n           ORDER BY ts DESC, id DESC LIMIT ?4",
+  "query": "SELECT id AS \"id!\", ts, device_id, filesystem_id, kind, level, message, key, old_value, new_value, imported\n           FROM events\n           WHERE (?1 IS NULL OR device_id = ?1) AND (?2 IS NULL OR filesystem_id = ?2)\n             AND ts <= ?3 AND (ts < ?3 OR id < ?4)\n           ORDER BY ts DESC, id DESC LIMIT ?5",
   "describe": {
     "columns": [
       {
@@ -126,7 +126,7 @@
       }
     ],
     "parameters": {
-      "Right": 4
+      "Right": 5
     },
     "nullable": [
       false,
@@ -142,5 +142,5 @@
       false
     ]
   },
-  "hash": "79a44f4e70b26e7aef92a72bd7e6f95266b64fabe14dd9a8a50496db686af9ab"
+  "hash": "ac56dc2787f373bfec87729081b9da79d8bddf325ef27e392332593879c2be61"
 }

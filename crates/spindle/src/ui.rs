@@ -7,9 +7,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::api::{
-    Acknowledgement, Attribute, Call, DeviceDetail, DeviceSummary, ErrorCode, Event, EventsParams,
-    FilesystemDetail, FilesystemRef, FilesystemSummary, Member, Overview, Rating, RpcError, Scrub,
-    ScrubErrors, SelfTest, Series, Settings,
+    Acknowledgement, Attribute, Call, Cursor, DeviceDetail, DeviceSummary, ErrorCode, Event,
+    EventsPage, EventsParams, FilesystemDetail, FilesystemRef, FilesystemSummary, Member, Overview,
+    Rating, RpcError, Scrub, ScrubErrors, SelfTest, Series, Settings,
 };
 use crate::app::App;
 use crate::db::now;
@@ -1008,22 +1008,30 @@ async fn filesystem(app: &Arc<App>, id: i64) -> Result<FilesystemDetail, RpcErro
     })
 }
 
-async fn events(app: &App, p: &EventsParams) -> Result<Vec<Event>, RpcError> {
+async fn events(app: &App, p: &EventsParams) -> Result<EventsPage, RpcError> {
     let limit = p.limit.unwrap_or(200).clamp(1, 1000);
+    // Before the first page: after every event there is.
+    let after = p.cursor.unwrap_or(Cursor {
+        ts: i64::MAX,
+        id: i64::MAX,
+    });
+    // `ts <= ?` is a range of the index on the time (which ends with the id): the page is read from where it starts.
     let rows = sqlx::query!(
         r#"SELECT id AS "id!", ts, device_id, filesystem_id, kind, level, message, key, old_value, new_value, imported
            FROM events
-           WHERE (?1 IS NULL OR device_id = ?1) AND (?2 IS NULL OR filesystem_id = ?2) AND (?3 IS NULL OR id < ?3)
-           ORDER BY ts DESC, id DESC LIMIT ?4"#,
+           WHERE (?1 IS NULL OR device_id = ?1) AND (?2 IS NULL OR filesystem_id = ?2)
+             AND ts <= ?3 AND (ts < ?3 OR id < ?4)
+           ORDER BY ts DESC, id DESC LIMIT ?5"#,
         p.device_id,
         p.filesystem_id,
-        p.before,
+        after.ts,
+        after.id,
         limit
     )
     .fetch_all(&app.pool)
     .await
     .map_err(internal)?;
-    Ok(rows
+    let events = rows
         .into_iter()
         .map(|r| Event {
             id: r.id,
@@ -1043,5 +1051,142 @@ async fn events(app: &App, p: &EventsParams) -> Result<Vec<Event>, RpcError> {
             new_value: r.new_value,
             imported: r.imported != 0,
         })
-        .collect())
+        .collect::<Vec<_>>();
+    // A full page may have more after it; a shorter one is the last.
+    let next_cursor = (i64::try_from(events.len()) == Ok(limit))
+        .then(|| events.last())
+        .flatten()
+        .map(|e| Cursor { ts: e.ts, id: e.id });
+    Ok(EventsPage {
+        events,
+        next_cursor,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::notify_tests::{app, pool};
+    use crate::db;
+
+    /// Pages of events follow on from each other, newest first, without one left out or shown twice: also where the
+    /// order of the times isn't that of the ids (events imported later from an older history), and where events share
+    /// a time, across the end of a page.
+    #[tokio::test]
+    async fn events_come_a_page_at_a_time_newest_first() {
+        let pool = pool("events-pages").await;
+        let (app, _messages) = app(&pool);
+        for (ts, message) in [
+            (500, "a"),
+            (100, "b"),
+            (400, "c"),
+            (400, "d"),
+            (200, "e"),
+            (300, "f"),
+        ] {
+            db::event(&pool, ts, None, None, "status", Level::Ok, message)
+                .await
+                .unwrap();
+        }
+        let mut cursor = None;
+        let mut pages = Vec::new();
+        loop {
+            let p = EventsParams {
+                cursor,
+                limit: Some(2),
+                ..EventsParams::default()
+            };
+            let page = events(&app, &p).await.unwrap();
+            pages.push(
+                page.events
+                    .iter()
+                    .map(|e| e.message.clone())
+                    .collect::<Vec<_>>(),
+            );
+            cursor = page.next_cursor;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        // `d` came after `c` at the same time: it is the newer of the two.
+        assert_eq!(
+            pages,
+            [vec!["a", "d"], vec!["c", "f"], vec!["e", "b"], vec![]]
+        );
+    }
+
+    /// A disk's events are only its own, a page at a time as well.
+    #[tokio::test]
+    async fn a_disks_events_are_its_own() {
+        fn ts(page: &EventsPage) -> Vec<(i64, &str)> {
+            page.events
+                .iter()
+                .map(|e| (e.ts, e.message.as_str()))
+                .collect()
+        }
+        let pool = pool("events-of-a-disk").await;
+        let (app, _messages) = app(&pool);
+        sqlx::query!("INSERT INTO devices (id, ident, protocol, first_seen, last_seen) VALUES (1, 'x', 'ata', 0, 0)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let disk = 1;
+        for ts in 1..=5 {
+            db::event(
+                &pool,
+                ts,
+                Some(disk),
+                None,
+                "status",
+                Level::Ok,
+                "on the disk",
+            )
+            .await
+            .unwrap();
+            db::event(&pool, ts, None, None, "status", Level::Ok, "elsewhere")
+                .await
+                .unwrap();
+        }
+        let p = EventsParams {
+            device_id: Some(disk),
+            limit: Some(3),
+            ..EventsParams::default()
+        };
+        let first = events(&app, &p).await.unwrap();
+        let p = EventsParams {
+            cursor: first.next_cursor,
+            ..p
+        };
+        let second = events(&app, &p).await.unwrap();
+        assert_eq!(
+            ts(&first),
+            [(5, "on the disk"), (4, "on the disk"), (3, "on the disk")]
+        );
+        assert_eq!(ts(&second), [(2, "on the disk"), (1, "on the disk")]);
+        assert_eq!(second.next_cursor, None);
+    }
+
+    #[test]
+    fn a_cursor_reads_back_as_written_and_nothing_else_reads_as_one() {
+        let cursor = Cursor {
+            ts: 1_700_000_000,
+            id: 42,
+        };
+        assert_eq!(cursor.to_string(), "1700000000-42");
+        assert_eq!("1700000000-42".parse(), Ok(cursor));
+        for bad in [
+            "",
+            "1",
+            "1-",
+            "-1",
+            "1--2",
+            "a-1",
+            "1-b",
+            "+1-2",
+            "1-2-3",
+            "99999999999999999999-1",
+        ] {
+            assert_eq!(bad.parse::<Cursor>(), Err(()), "{bad}");
+        }
+    }
 }

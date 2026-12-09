@@ -11,9 +11,9 @@ export type ErrorCode = "badRequest" | "notFound" | "conflict" | "internal";
 
 export type EventsParams = { deviceId?: number, filesystemId?: number, 
 /**
- * Only events older than this one (by id), for the next page.
+ * Where the page starts: the `nextCursor` of the page before it. Without it, the newest events.
  */
-before?: number, limit?: number, };
+cursor?: string, limit?: number, };
 
 export type HistoryParams = { id: number, keys: Array<string>, 
 /**

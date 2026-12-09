@@ -2,7 +2,6 @@ import { notifications } from '@mantine/notifications'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useSyncExternalStore } from 'react'
 
-import type { EventsParams } from './generated/rpc'
 import { rpc, type Connection, type Params, type Result } from './rpc'
 
 export function useConnection(): Connection {
@@ -30,11 +29,6 @@ export const queries = {
       queryKey: ['filesystem', id],
       queryFn: () => rpc.call('filesystem.get', { id }),
     }),
-  events: (params: EventsParams) =>
-    queryOptions({
-      queryKey: ['events', params],
-      queryFn: () => rpc.call('events.list', params),
-    }),
 }
 
 /** The overview, kept current by a subscription: the agent pushes it whenever something changes. Everything else
@@ -49,8 +43,12 @@ export function useOverview() {
           const previous = client.getQueryData(queries.overview.queryKey)
           client.setQueryData(queries.overview.queryKey, overview)
           if (previous !== undefined) {
+            // The pages of events take in new ones themselves (see `useEventPages`).
             void client.invalidateQueries({
-              predicate: (q) => q.queryKey[0] !== 'overview' && q.queryKey[0] !== 'history',
+              predicate: (q) =>
+                q.queryKey[0] !== 'overview' &&
+                q.queryKey[0] !== 'history' &&
+                q.queryKey[0] !== 'eventPages',
             })
           }
         },
@@ -71,10 +69,6 @@ export function useHistory(id: number, keys: string[]) {
 
 export function useFilesystem(id: number) {
   return useQuery(queries.filesystem(id))
-}
-
-export function useEvents(params: EventsParams) {
-  return useQuery(queries.events(params))
 }
 
 type Mutating =
