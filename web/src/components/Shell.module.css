@@ -275,3 +275,51 @@
     padding-bottom: 20px;
   }
 }
+
+/* A page opened from another, on a phone: the way back and its name, in place of the app's name and version. */
+.page {
+  display: none;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  margin-left: -8px;
+}
+
+.back {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--mantine-radius-sm);
+  background: none;
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+
+.back:active {
+  background: var(--row-hover);
+}
+
+.pageTitle {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 47.99em) {
+  .headerInner[data-page] .page {
+    display: flex;
+  }
+
+  .headerInner[data-page] .brand,
+  .headerInner[data-page] .spacer,
+  .headerInner[data-page] .version {
+    display: none;
+  }
+}

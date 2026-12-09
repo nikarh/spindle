@@ -1,7 +1,8 @@
-import { IconCalendarTime, IconGauge, IconTimeline } from '@tabler/icons-react'
+import { IconArrowLeft, IconCalendarTime, IconGauge, IconTimeline } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 
 import { useConnection, useOverview } from '../api/hooks'
+import { goBack, usePageHeaderShown } from '../lib/back'
 import { href, type Screen } from '../lib/router'
 import { useTabBarAutoHide } from '../lib/useTabBarAutoHide'
 import { AgentBanner, ConnectionBanner } from './ConnectionBanner'
@@ -42,6 +43,7 @@ export function Shell({ screen, children }: { screen: Screen; children: ReactNod
   const overview = useOverview()
   const tab = tabOf(screen)
   const tabBarHidden = useTabBarAutoHide(screen)
+  const page = usePageHeaderShown()
   // Not connected for a while: say so, and that what's shown isn't live. Until then it's only connecting (again).
   const offline = connection.state !== 'open' && connection.down
   let dot: 'open' | 'connecting' | 'closed' = 'open'
@@ -56,7 +58,23 @@ export function Shell({ screen, children }: { screen: Screen; children: ReactNod
   return (
     <>
       <header className={classes.header}>
-        <div className={classes.headerInner}>
+        <div className={classes.headerInner} data-page={page === null ? undefined : true}>
+          {/* On a phone, a page opened from another shows the way back and its name in place of the app's. */}
+          {page !== null && (
+            <div className={classes.page}>
+              <button
+                type="button"
+                className={classes.back}
+                aria-label="Back"
+                onClick={() => {
+                  goBack(page.parent)
+                }}
+              >
+                <IconArrowLeft size={20} />
+              </button>
+              <h1 className={classes.pageTitle}>{page.title}</h1>
+            </div>
+          )}
           <a className={classes.brand} href={href('overview')}>
             <span className={classes.brandMark}>
               <Logo />
