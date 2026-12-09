@@ -6,7 +6,16 @@ import { count, date, dateTime } from '../lib/format'
 import classes from './StepChart.module.css'
 
 const HEIGHT = 200
-const PAD = { top: 14, right: 14, bottom: 26, left: 52 }
+/** Room around the plot: above for the first label, below for the dates, on the right for a dot at the very end. On
+ * the left, the y axis' labels take what the widest of them needs (see `labelWidth`). */
+const PAD = { top: 14, right: 6, bottom: 26 }
+/** Between a y label and the plot. */
+const LABEL_GAP = 8
+
+/** About how wide a label is (11px, tabular figures), without measuring it. */
+function labelWidth(text: string): number {
+  return Math.ceil(text.length * 6.4)
+}
 
 /** Round numbers for an axis from `min` to `max`: about `n` of them. */
 function ticks(min: number, max: number, n: number, integers = false): number[] {
@@ -83,10 +92,17 @@ export function StepChart({
     max += pad
     min = min >= 0 && min - pad < 0 ? 0 : min - pad
   }
+  const yTicks = ticks(
+    min,
+    max,
+    4,
+    values.every((v) => Number.isInteger(v)),
+  )
+  const left = Math.max(...yTicks.map((t) => labelWidth(short(t)))) + LABEL_GAP
   const w = Math.max(width, 200)
-  const innerW = w - PAD.left - PAD.right
+  const innerW = w - left - PAD.right
   const innerH = HEIGHT - PAD.top - PAD.bottom
-  const x = (ts: number) => PAD.left + ((ts - start) / (end - start)) * innerW
+  const x = (ts: number) => left + ((ts - start) / (end - start)) * innerW
   const y = (v: number) => PAD.top + (1 - (v - min) / (max - min)) * innerH
 
   // Steps: along at the old value, then up or down at the change.
@@ -102,20 +118,24 @@ export function StepChart({
   const livePart = firstLive === -1 ? [] : points.slice(firstLive)
   const importedEnd = firstLive === -1 ? end : (points[firstLive]?.ts ?? end)
 
-  const yTicks = ticks(
-    min,
-    max,
-    4,
-    values.every((v) => Number.isInteger(v)),
-  )
-  const xTicks = ticks(start, end, Math.max(2, Math.floor(innerW / 110))).filter(
-    (t) => t >= start && t <= end,
-  )
   const longSpan = end - start > 86400 * 200
+  const dateLabel = (t: number) =>
+    new Date(t * 1000).toLocaleDateString(
+      undefined,
+      longSpan ? { month: 'short', year: 'numeric' } : { month: 'short', day: 'numeric' },
+    )
+  // Only dates whose label fits across the chart, centred under their time.
+  const xTicks = ticks(start, end, Math.max(2, Math.floor(innerW / 110))).filter((t) => {
+    const half = labelWidth(dateLabel(t)) / 2
+    return t >= start && t <= end && x(t) - half >= 0 && x(t) + half <= w
+  })
+  // An acknowledgement's label goes right of its line, or left of it where it wouldn't fit before the edge.
+  const ACK = 'acknowledged'
+  const ackLeft = (a: number) => x(a) + 4 + labelWidth(ACK) > w
 
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect()
-    const ts = start + ((e.clientX - rect.left - PAD.left) / innerW) * (end - start)
+    const ts = start + ((e.clientX - rect.left - left) / innerW) * (end - start)
     setHover(Math.min(end, Math.max(start, ts)))
   }
   // The value that held at the hovered time, and since when.
@@ -150,28 +170,20 @@ export function StepChart({
         )}
         {yTicks.map((t) => (
           <g key={t}>
-            <line x1={PAD.left} x2={w - PAD.right} y1={y(t)} y2={y(t)} className={classes.grid} />
-            <text x={PAD.left - 8} y={y(t)} className={classes.yLabel}>
+            <line x1={left} x2={w - PAD.right} y1={y(t)} y2={y(t)} className={classes.grid} />
+            <text x={left - LABEL_GAP} y={y(t)} className={classes.yLabel}>
               {short(t)}
             </text>
           </g>
         ))}
         {xTicks.map((t) => (
           <text key={t} x={x(t)} y={HEIGHT - 8} className={classes.xLabel}>
-            {longSpan
-              ? new Date(t * 1000).toLocaleDateString(undefined, {
-                  month: 'short',
-                  year: 'numeric',
-                })
-              : new Date(t * 1000).toLocaleDateString(undefined, {
-                  month: 'short',
-                  day: 'numeric',
-                })}
+            {dateLabel(t)}
           </text>
         ))}
         {baseline !== null && (
           <line
-            x1={PAD.left}
+            x1={left}
             x2={w - PAD.right}
             y1={y(baseline)}
             y2={y(baseline)}
@@ -189,8 +201,13 @@ export function StepChart({
                 y2={PAD.top + innerH}
                 className={classes.ack}
               />
-              <text x={x(a) + 4} y={PAD.top + innerH - 4} className={classes.ackLabel}>
-                acknowledged
+              <text
+                x={ackLeft(a) ? x(a) - 4 : x(a) + 4}
+                y={PAD.top + innerH - 4}
+                textAnchor={ackLeft(a) ? 'end' : 'start'}
+                className={classes.ackLabel}
+              >
+                {ACK}
               </text>
             </g>
           ))}
