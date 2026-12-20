@@ -54,11 +54,11 @@ for binary in "${agent}" "${server_gnu}"; do
   check_machine "${binary}"
   [[ $(interpreter "${binary}") == "${loader}" ]] || fail "${binary}" "its loader isn't ${loader}"
   mapfile -t libs < <(needed "${binary}")
-  printf '%s\n' "${libs[@]}" | grep -qxF libc.so.6 || fail "${binary}" "not linked against glibc"
+  grep -qxF libc.so.6 < <(printf '%s\n' "${libs[@]}") || fail "${binary}" "not linked against glibc"
   for lib in "${libs[@]}"; do
     # On aarch64 the loader itself is one (it has __stack_chk_guard): it is loaded already, under that name.
     [[ ${lib} == "${loader##*/}" ]] && continue
-    printf '%s\n' "${libraries[@]}" | grep -qxF "${lib}" || fail "${binary}" "needs ${lib}, which the image lacks"
+    grep -qxF "${lib}" < <(printf '%s\n' "${libraries[@]}") || fail "${binary}" "needs ${lib}, which the image lacks"
   done
   newest=$(readelf -VW "${binary}" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
   [[ $(printf '%s\n' "${newest}" "${glibc}" | sort -V | tail -n 1) == "${glibc}" ]] \

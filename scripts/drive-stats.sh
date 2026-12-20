@@ -51,7 +51,7 @@ check_tools() {
   for tool in curl openssl gpg sha512sum; do
     command -v "${tool}" > /dev/null || die "${tool} is needed"
   done
-  openssl list -signature-algorithms 2> /dev/null | grep -qi 'ML-DSA-87' ||
+  grep -qi 'ML-DSA-87' < <(openssl list -signature-algorithms 2> /dev/null) ||
     die "OpenSSL 3.5 or later is needed for ML-DSA-87 signatures; this is $(openssl version)"
   local fp
   fp=$(openssl pkey -pubin -in "${keys}/signing-key.pem" -outform DER | sha384sum | cut -d' ' -f1)
