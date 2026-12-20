@@ -4,6 +4,9 @@ name: Drive statistics
 # drive-stats.lock names, opens a pull request that moves the lock to it (`mise run drive-stats:update`, which
 # verifies both signatures and the checksums before it writes the lock). Merged, it reaches the `main` image like any
 # other commit; data updates get no release of their own.
+#
+# Two jobs, so that the tools and a token that can write never meet: update runs the script (in an Alpine container)
+# with a read-only token and hands over the lock; pull-request runs nothing but git and gh, on that file alone.
 
 on:
   schedule:
@@ -22,18 +25,12 @@ jobs:
     name: newer drive statistics
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # The release bot's secrets: a pull request it opens runs CI, one opened with GITHUB_TOKEN wouldn't.
-    environment: release
+    outputs:
+      tag: ${{ steps.lock.outputs.tag }}
     steps:
-      - name: Generate GitHub token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        id: token
-        with:
-          client-id: ${{ secrets.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ steps.token.outputs.token }}
+          persist-credentials: false
       # In Alpine: checking the ML-DSA signature takes OpenSSL 3.5, newer than the runner's.
       - name: Move the lock to the newest data release
         env:
@@ -43,10 +40,9 @@ jobs:
             apk add --no-cache bash coreutils curl gnupg openssl > /dev/null &&
             scripts/drive-stats.sh update &&
             chown -R "$HOST_ID" crates/spindle-drive-stats'
-      - name: Open a pull request
+      - name: Is it newer
+        id: lock
         env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-          BOT: ${{ steps.token.outputs.app-slug }}
           LOCK: crates/spindle-drive-stats/drive-stats.lock
         run: |
           set -euo pipefail
@@ -54,20 +50,84 @@ jobs:
             echo "The lock names the newest data release already"
             exit 0
           fi
-          tag=$(awk '$1 == "tag" { print $2 }' "$LOCK")
-          branch="drive-stats/${tag}"
+          git diff -- "$LOCK"
+          mkdir "$RUNNER_TEMP/lock"
+          cp "$LOCK" "$RUNNER_TEMP/lock/"
+          echo "tag=$(awk '$1 == "tag" { print $2 }' "$LOCK")" >> "$GITHUB_OUTPUT"
+      - if: steps.lock.outputs.tag != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: drive-stats-lock
+          path: ${{ runner.temp }}/lock
+          if-no-files-found: error
+          retention-days: 1
+
+  pull-request:
+    name: Pull request
+    needs: update
+    if: needs.update.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      # To approve the pull request's checks (below).
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.update.outputs.tag }}
+      LOCK: crates/spindle-drive-stats/drive-stats.lock
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: drive-stats-lock
+          path: ${{ runner.temp }}/lock
+      - name: Commit the lock to a branch of its own
+        id: branch
+        run: |
+          set -euo pipefail
+          [[ $TAG =~ ^data-[0-9]{4}-q[1-4]$ ]]
+          branch="drive-stats/$TAG"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
           if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
-            echo "A pull request for ${tag} exists already (branch ${branch})"
+            echo "A pull request for $TAG exists already (branch $branch)"
             exit 0
           fi
-          id=$(gh api "/users/${BOT}[bot]" --jq .id)
-          git config user.name "${BOT}[bot]"
-          git config user.email "${id}+${BOT}[bot]@users.noreply.github.com"
+          cp "$RUNNER_TEMP/lock/drive-stats.lock" "$LOCK"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -c "$branch"
-          git commit -m "chore(data): Backblaze drive statistics ${tag}" -- "$LOCK"
+          git commit -m "chore(data): Backblaze drive statistics $TAG" -- "$LOCK"
+          git show --stat HEAD
           git push origin "$branch"
           gh pr create --base main --head "$branch" \
-            --title "chore(data): Backblaze drive statistics ${tag}" \
-            --body "drive-failure-stats has published \`${tag}\`: [the release](https://github.com/nikarh/drive-failure-stats/releases/tag/${tag}).
+            --title "chore(data): Backblaze drive statistics $TAG" \
+            --body "drive-failure-stats has published \`$TAG\`: [the release](https://github.com/nikarh/drive-failure-stats/releases/tag/$TAG).
 
           The lock now names its files; both signatures (ML-DSA-87 and GPG, by the pinned keys) and the checksums verified. Merged, it reaches the \`main\` image."
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      # A pull request opened with GITHUB_TOKEN gets its pull_request checks, but they wait for an approval, as an
+      # outside contributor's would. They are approved here: only the runs of the commit pushed above.
+      - name: Approve its checks
+        if: steps.branch.outputs.sha != ''
+        env:
+          SHA: ${{ steps.branch.outputs.sha }}
+        run: |
+          set -euo pipefail
+          waiting() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$SHA&event=pull_request&status=action_required" \
+              --jq '.workflow_runs[].id'
+          }
+          # The runs appear a few seconds after the push; give the last of them a moment too.
+          for _ in $(seq 30); do [[ -n "$(waiting)" ]] && break; sleep 5; done
+          sleep 10
+          ids=$(waiting)
+          if [[ -z "$ids" ]]; then
+            echo "::warning::No checks of the pull request wait for approval."
+            exit 0
+          fi
+          for id in $ids; do
+            echo "Approving run $id"
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/approve" > /dev/null
+          done

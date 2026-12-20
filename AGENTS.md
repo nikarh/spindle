@@ -85,8 +85,8 @@ agent.
 
 ## Releasing
 
-Releases come from the release bot's release PRs, and every push to `main` rebuilds the `latest` pre-release, the
-`main` image and the `pacman-latest-x86_64` repository (`docs/releasing.md`). The agent's Arch and Debian packages
+Releases come from release PRs (the Create a release PR workflow), and every push to `main` rebuilds the `latest`
+pre-release, the `main` images and the `pacman-latest-<arch>` repositories (`docs/releasing.md`). The agent's Arch and Debian packages
 share `dist/packaging/nfpm.yaml`; each has its own install scripts there, and `scripts/check-deb.sh` installs the
 `.deb` in CI. The version lives in `[workspace.package]`; the crates' versions of each other
 follow it (`scripts/bump-version.sh`).

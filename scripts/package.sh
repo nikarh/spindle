@@ -36,7 +36,7 @@ server=target/${musl}/release/spindle
 server_gnu=target/${gnu}/release/spindle
 # Each carries its dependency list (stripping keeps the section).
 for binary in "${agent}" "${server}" "${server_gnu}"; do
-  readelf -S -W "${binary}" | grep -q ' \.dep-v0 ' || { echo "${binary} has no dependency list" >&2; exit 1; }
+  grep -q ' \.dep-v0 ' < <(readelf -S -W "${binary}") || { echo "${binary} has no dependency list" >&2; exit 1; }
 done
 
 stage=target/package

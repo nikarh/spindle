@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Bumps the workspace version in Cargo.toml, and the version the crates require of each other, and prints the new one.
 #
-#   scripts/bump-version.sh patch|minor|major|X.Y.Z
+#   scripts/bump-version.sh patch|minor|major|current|X.Y.Z   (current: the version as it is, for a first release)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 current=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Cargo.toml)
 IFS=. read -r major minor patch <<< "$current"
-case "${1:?usage: bump-version.sh patch|minor|major|X.Y.Z}" in
+case "${1:?usage: bump-version.sh patch|minor|major|current|X.Y.Z}" in
+  current) next=$current ;;
   patch) next="$major.$minor.$((patch + 1))" ;;
   minor) next="$major.$((minor + 1)).0" ;;
   major) next="$((major + 1)).0.0" ;;
