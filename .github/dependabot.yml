@@ -1,4 +1,6 @@
 version: 2
+# Every update waits a week after its release before it's proposed (cooldown): a compromised release of an action, a
+# crate, an npm package or an image is usually found and pulled within days.
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -8,7 +10,6 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
-    # A new action release waits a week before it's proposed: bad releases are usually pulled by then.
     cooldown:
       default-days: 7
   - package-ecosystem: "cargo"
@@ -22,6 +23,8 @@ updates:
     groups:
       cargo-minor-patch:
         update-types: ["minor", "patch"]
+    cooldown:
+      default-days: 7
   - package-ecosystem: "npm"
     directory: "/web"
     rebase-strategy: "auto"
@@ -30,6 +33,8 @@ updates:
     groups:
       web-minor-patch:
         update-types: ["minor", "patch"]
+    cooldown:
+      default-days: 7
   - package-ecosystem: "docker"
     directory: "/"
     rebase-strategy: "auto"
@@ -38,3 +43,5 @@ updates:
     groups:
       docker:
         patterns: ["*"]
+    cooldown:
+      default-days: 7
