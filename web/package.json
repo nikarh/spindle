@@ -18,7 +18,7 @@
     "@mantine/hooks": "^9.9.1",
     "@mantine/notifications": "^9.9.1",
     "@tabler/icons-react": "^3.59.0",
-    "@tanstack/react-query": "^5.108.7",
+    "@tanstack/react-query": "^5.108.8",
     "ag-grid-community": "^37.0.0",
     "ag-grid-react": "^37.0.0",
     "react": "^19.3.1",
@@ -32,7 +32,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.98.0",
-    "oxlint-tsgolint": "^7.0.2009",
+    "oxlint-tsgolint": "^7.1.2000",
     "vite": "^8.4.4"
   },
   "engines": {
