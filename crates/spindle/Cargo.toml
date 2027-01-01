@@ -41,4 +41,4 @@ webpki-roots = "1.0.12"
 ts-rs = "12.0.1"
 
 [target.'cfg(target_env = "musl")'.dependencies]
-libmimalloc-sys = { version = "0.1.49", features = ["override"] }
+libmimalloc-sys = { version = "3.7.3", features = ["override"] }
